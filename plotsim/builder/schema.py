@@ -94,6 +94,7 @@ COLUMN_TYPES: dict[str, str] = {
     "id": "Primary key column, auto-generated.",
     "ref.{dim}": "Foreign key to the named dimension table.",
     "metric.{name}": "Populated from the named declared metric.",
+    "lag.{metric}:periods:{N}": "Populated from the named metric's value N periods earlier (engine LagSource).",
     "faker.{kind}": "Generated text via faker (company, name, sentence, year, ...).",
     "static.{value}": "Fixed literal value for every row (numeric → float, else string).",
     "segment.count": "Engine fills with the segment's row count.",

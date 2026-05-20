@@ -1272,6 +1272,45 @@ def _translate_column(
             dtype = "float"
         return Column(name=col.name, dtype=dtype, source=f"metric:{metric_name}")
 
+    # ─── lag.<metric>:periods:<N> ───────────────────────────────────────
+    # Mirrors the ``metric.<name>`` precedent: builder-side dotted vocab
+    # for the lag column type, translated to the engine's colon-prefixed
+    # ``lag:<metric>:periods:<N>`` source string that the engine's
+    # parser already understands.
+    if t.startswith("lag."):
+        body = t.split(".", 1)[1]
+        parts = body.split(":")
+        if len(parts) != 3 or parts[1] != "periods":
+            raise ValueError(
+                f"column {col.name!r} in {owning_table!r}: type "
+                f"{t!r} must be 'lag.<metric>:periods:<N>' "
+                f"(e.g. 'lag.engagement:periods:1')"
+            )
+        lag_metric, _, lag_periods_str = parts
+        if not lag_metric:
+            raise ValueError(
+                f"column {col.name!r} in {owning_table!r}: type 'lag.' "
+                f"requires a metric name before the periods segment "
+                f"(e.g. 'lag.engagement:periods:1')"
+            )
+        try:
+            lag_periods = int(lag_periods_str)
+        except ValueError as e:
+            raise ValueError(
+                f"column {col.name!r} in {owning_table!r}: type {t!r} "
+                f"has non-integer periods {lag_periods_str!r}"
+            ) from e
+        lag_dtype: Dtype = "float"
+        if metric_by_name is not None:
+            lag_target = metric_by_name.get(lag_metric)
+            if lag_target is not None and lag_target.distribution == "poisson":
+                lag_dtype = "int"
+        return Column(
+            name=col.name,
+            dtype=lag_dtype,
+            source=f"lag:{lag_metric}:periods:{lag_periods}",
+        )
+
     # ─── faker.<kind> ───────────────────────────────────────────────────
     if t.startswith("faker."):
         kind = t.split(".", 1)[1]
