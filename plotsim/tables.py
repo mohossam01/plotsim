@@ -1,4 +1,9 @@
-"""plotsim.tables — fact and event table orchestration (trajectory-first).
+"""Internal — not part of the public API. May change without notice between
+releases. For the supported public surface, use ``plotsim`` (workflow),
+``plotsim.types`` (typed objects), ``plotsim.debug`` (lineage tracing), or
+``plotsim.manifest`` (manifest sub-types).
+
+plotsim.tables — fact and event table orchestration (trajectory-first).
 
 What it does:
     Composes Mission 003 (trajectory), Mission 004 (metrics), and Mission 005
@@ -97,6 +102,9 @@ from plotsim.metrics import (
     generate_entity_metrics,
 )
 from plotsim.trajectory import compute_all_trajectories
+
+
+__all__ = ["generate_tables", "generate_tables_with_state"]
 
 
 # --- Helpers -----------------------------------------------------------------
