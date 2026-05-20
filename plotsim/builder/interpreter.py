@@ -47,6 +47,7 @@ from plotsim.config import (
     EntityFeaturesConfig,
     Grain,
     HoldoutConfig,
+    ManifestConfig,
     Metric,
     MetricOverride,
     MultiSourceConfig,
@@ -200,6 +201,10 @@ def interpret(user_input: UserInput) -> PlotsimConfig:
     else:
         noise_cfg = NoiseConfig()
 
+    manifest_kwargs: dict[str, Any] = {}
+    if user_input.manifest is not None:
+        manifest_kwargs["manifest"] = ManifestConfig(include=user_input.manifest.include)
+
     return PlotsimConfig(
         domain=domain,
         time_window=time_window,
@@ -238,6 +243,7 @@ def interpret(user_input: UserInput) -> PlotsimConfig:
         generation_mode="auto",
         output=output_cfg,
         multi_source=multi_source,
+        **manifest_kwargs,
     )
 
 

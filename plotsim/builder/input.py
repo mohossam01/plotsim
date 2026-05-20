@@ -1242,6 +1242,23 @@ class OutputInput(BaseModel):
     sql_dialect: Literal["postgresql", "mysql", "sqlite"] = "postgresql"
 
 
+class ManifestInput(BaseModel):
+    """Manifest-emission toggle.
+
+    1:1 mirror of the engine's ``ManifestConfig`` (the ``include``
+    field — manifest details like ``trajectory_sample_rate`` stay on
+    the engine model for power users). ``include=True`` (default)
+    writes ``manifest.json`` alongside the table files;
+    ``include=False`` suppresses it. Useful for tests and
+    micro-benchmarks where the manifest payload would dominate the
+    write cost.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    include: bool = True
+
+
 class SourceInput(BaseModel):
     """0.6-M13: one upstream system in the multi-source / overlap layout.
 
@@ -1521,6 +1538,7 @@ class UserInput(BaseModel):
     # byte-for-byte (no noise, csv to ``output/``, en_US faker locale).
     noise: Optional[NoiseInput] = None
     output: Optional[OutputInput] = None
+    manifest: Optional["ManifestInput"] = None
     locale: Union[str, list[str]] = "en_US"
 
     # ── Pre-normalisation: accept tuple/string shorthand on inputs ─────────
