@@ -1273,20 +1273,21 @@ def _fact_vec_pool(parsed: PoolSource, ctx: dict):
     """Bulk per-row pool draw on a vectorized per_entity_per_period fact.
 
     Output is entity-major (matches ``entity_pk_repeated`` /
-    ``date_key_tiled`` layout). One bulk ``rng.integers`` draw per
-    entity sized to ``n_periods``, scattered into the contiguous
-    entity block. Per-entity draws keep ordering stable when entities
-    have heterogeneous pool sizes.
+    ``date_key_tiled`` layout).
+
+    Two selection modes are supported, picked by ``parsed.mode``:
+
+      * ``"uniform"`` (default) — one bulk ``rng.integers`` draw per
+        entity sized to ``n_periods``. Per-entity draws keep ordering
+        stable when entities have heterogeneous pool sizes; one RNG
+        draw per row.
+      * ``"trajectory"`` — per-row choice is a function of the entity's
+        trajectory position at that period:
+        ``choices[min(int(pos * N), N - 1)]``. Mirrors
+        ``_fact_vec_text_bucket``'s position → band mapping; consumes
+        zero RNG (deterministic from the trajectory array).
     """
-    del parsed  # PoolSource carries only a marker name; data is on col.value_pool.
     col = ctx["col"]
-    rng = ctx["rng"]
-    if rng is None:
-        raise ValueError(
-            f"fact column {col.name!r} has source {col.source!r} but no "
-            f"RNG was supplied to the vectorized fact builder; pool "
-            f"draws require the per-table RNG"
-        )
     if col.value_pool is None:
         raise ValueError(
             f"fact column {col.name!r} declares pool source {col.source!r} "
@@ -1296,6 +1297,45 @@ def _fact_vec_pool(parsed: PoolSource, ctx: dict):
     config = ctx["config"]
     n_periods = ctx["n_periods"]
     total_rows = ctx["total_rows"]
+
+    if parsed.mode == "trajectory":
+        trajectories_2d = ctx.get("trajectories_2d")
+        if trajectories_2d is None:
+            raise ValueError(
+                f"fact column {col.name!r} declares pool source "
+                f"{col.source!r} (mode=trajectory) but trajectories_2d was "
+                f"not threaded into the vectorized fact builder; this is an "
+                f"internal wiring bug, not a config error"
+            )
+        out = np.empty(total_rows, dtype=object)
+        cursor = 0
+        for entity_idx, entity in enumerate(config.entities):
+            choices = col.value_pool.get(entity.name)
+            if choices is None:
+                raise ValueError(
+                    f"fact column {col.name!r} value_pool has no entry for "
+                    f"entity {entity.name!r}; validate_value_pool_coverage "
+                    f"should have caught this at load"
+                )
+            n_choices = len(choices)
+            positions = trajectories_2d[entity_idx]
+            band = np.minimum(
+                (positions * n_choices).astype(np.int64),
+                n_choices - 1,
+            )
+            band = np.maximum(band, 0)
+            for k in range(n_periods):
+                out[cursor + k] = _coerce_static(choices[int(band[k])], col.dtype)
+            cursor += n_periods
+        return out
+
+    rng = ctx["rng"]
+    if rng is None:
+        raise ValueError(
+            f"fact column {col.name!r} has source {col.source!r} but no "
+            f"RNG was supplied to the vectorized fact builder; pool "
+            f"draws require the per-table RNG"
+        )
     out = np.empty(total_rows, dtype=object)
     cursor = 0
     for entity in config.entities:

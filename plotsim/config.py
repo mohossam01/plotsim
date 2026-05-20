@@ -338,9 +338,10 @@ class TextBucketSource(_Frozen):
 class PoolSource(_Frozen):
     """Per-entity value pool on a column.
 
-    Grammar: ``pool:<name>``. ``<name>`` is a free-form identifier that
-    distinguishes multiple pool columns on the same table (e.g. ``industry``
-    vs ``segment``); the actual values are stored on the column under
+    Grammar: ``pool:<name>`` or ``pool:<name>:trajectory``. ``<name>`` is
+    a free-form identifier that distinguishes multiple pool columns on
+    the same table (e.g. ``industry`` vs ``segment``); the actual values
+    are stored on the column under
     ``Column.value_pool: dict[entity_name, list[str]]``.
 
     A column with this source MUST also declare ``value_pool`` (validated
@@ -348,21 +349,37 @@ class PoolSource(_Frozen):
     ``value_pool``. The two are paired or both absent — same discipline
     as the SCD Type 2 pairing.
 
-    Architectural firewall: pools resolve entity-membership only, never
-    trajectory-derived. The dim/fact/event layers never read a
-    trajectory at pool dispatch time; pool selection consumes one RNG
-    draw per row, deterministic under the engine's single-seed contract.
+    ``mode`` selects how the per-row choice is made on per_entity_per_period
+    facts:
 
-    0.6-M19 Fix 1: pool sources work on per_entity dims (the original
-    M114 surface), variable-grain facts, per_parent_row child facts,
-    and event tables. The per-row pool lookup uses the row's entity
-    PK → entity-name → ``value_pool[entity_name]`` chain; rows whose
-    entity is not in ``value_pool.keys()`` cause a load-time error
+      * ``"uniform"`` (default) — one RNG draw per row, uniformly over
+        the entity's choice list. Correct for transaction_type /
+        payment_method / channel where the choice is independent of how
+        the entity is doing at that period.
+      * ``"trajectory"`` — choice is a function of the entity's
+        trajectory position at that period:
+        ``choices[min(int(pos * len(choices)), len(choices) - 1)]``.
+        Consumes zero RNG. Correct for engagement_tier / plan_at_purchase
+        where the choice should track the archetype's master curve.
+
+    Default ``"uniform"`` preserves byte-identity for every config that
+    does not opt into the new mode. The trajectory branch only applies
+    on per_entity_per_period facts (the engine's vectorized builder
+    where the trajectory array is available); on dims and event tables
+    the mode is recorded but the existing per-row uniform-draw codepath
+    is what runs.
+
+    Pool sources work on per_entity dims, variable-grain facts,
+    per_parent_row child facts, and event tables. The per-row pool
+    lookup uses the row's entity PK → entity-name →
+    ``value_pool[entity_name]`` chain; rows whose entity is not in
+    ``value_pool.keys()`` cause a load-time error
     (``validate_value_pool_coverage`` requires the key set to cover
     every entity that produces rows in this table).
     """
 
     name: str
+    mode: Literal["uniform", "trajectory"] = "uniform"
 
     _name_is_identifier = field_validator("name")(_identifier_field_validator("pool name"))
 
@@ -795,12 +812,24 @@ def parse_source(source: str) -> ParsedSource:
             raise ValueError(
                 f"pool source {source!r}: prefix 'pool:' requires a name (e.g. 'pool:industry')"
             )
-        # Reject embedded colons: ``pool:industry:extra`` would be ambiguous
-        # under any future grammar extension. Surface it now.
+        # ``pool:<name>:<mode>`` opts the column into a non-default
+        # selection mode. ``pool:<name>`` (no second colon) keeps
+        # uniform-draw default. Any other second segment is rejected.
         if ":" in body:
+            name_part, _, mode_part = body.partition(":")
+            if ":" in mode_part:
+                raise ValueError(
+                    f"pool source {source!r} must be 'pool:<name>' or "
+                    f"'pool:<name>:<mode>'; extra colons after the mode "
+                    f"are not allowed"
+                )
+            if mode_part == "uniform":
+                return PoolSource(name=name_part, mode="uniform")
+            if mode_part == "trajectory":
+                return PoolSource(name=name_part, mode="trajectory")
             raise ValueError(
-                f"pool source {source!r} must be 'pool:<name>' with no extra "
-                f"colons; the actual values live on Column.value_pool"
+                f"pool source {source!r}: unknown mode {mode_part!r}; "
+                f"expected 'uniform' or 'trajectory'"
             )
         return PoolSource(name=body)
 

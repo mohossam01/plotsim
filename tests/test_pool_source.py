@@ -1,11 +1,12 @@
-"""M114 — PoolSource per-entity value pools.
+"""PoolSource per-entity value pools.
 
-Covers the full surface added by mission-114 for the new
-``pool:<name>`` column source and its paired ``Column.value_pool``
-field:
+Covers the ``pool:<name>`` column source and its paired
+``Column.value_pool`` field:
 
-* ``parse_source('pool:industry')`` returns a ``PoolSource`` and rejects
-  malformed grammar (empty name, embedded colons).
+* ``parse_source('pool:industry')`` returns a ``PoolSource``; the
+  grammar accepts ``pool:<name>`` and ``pool:<name>:<mode>`` where
+  ``mode`` is one of ``uniform`` or ``trajectory``, and rejects
+  malformed forms (empty name, unknown mode, extra trailing colons).
 * ``Column._pool_pairing`` enforces that ``pool:`` source and
   ``value_pool`` are paired or both absent — same discipline as
   ``_scd_pairing``.
@@ -144,9 +145,18 @@ def test_parse_source_pool_rejects_empty_name():
         parse_source("pool:")
 
 
-def test_parse_source_pool_rejects_embedded_colons():
-    with pytest.raises(ValueError, match="no extra colons"):
+def test_parse_source_pool_rejects_unknown_mode():
+    """``pool:<name>:<mode>`` accepts ``mode in ('uniform', 'trajectory')``;
+    every other second segment is rejected so the grammar stays typo-safe."""
+    with pytest.raises(ValueError, match="unknown mode"):
         parse_source("pool:industry:extra")
+
+
+def test_parse_source_pool_rejects_extra_colons_after_mode():
+    """A third colon (``pool:<name>:<mode>:<garbage>``) is rejected so the
+    grammar can never silently absorb additional segments."""
+    with pytest.raises(ValueError, match="extra colons"):
+        parse_source("pool:industry:trajectory:extra")
 
 
 def test_parse_source_pool_rejects_non_identifier_name():
