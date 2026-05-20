@@ -1,5 +1,10 @@
 """plotsim.multi_source — drift application for multi-source / overlap mode.
 
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
+
 What it does:
     Given the canonical ``dim_<entity>`` DataFrame produced by
     ``plotsim.dimensions.build_dim_entity`` and a

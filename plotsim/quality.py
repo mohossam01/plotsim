@@ -1,4 +1,9 @@
-"""plotsim.quality — post-generation data-quality corruption layer (M107).
+"""plotsim.quality — post-generation data-quality corruption layer.
+
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
 
 What it does:
     Takes the dict of DataFrames produced by ``plotsim.tables.generate_tables``

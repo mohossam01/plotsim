@@ -1,5 +1,10 @@
 """plotsim.log_writer — structured log-file companion writer.
 
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
+
 What it does:
     Walks the event tables in a generated dataset; for each event
     table whose config sets ``Table.log_format``, formats every row
@@ -13,7 +18,7 @@ What it does:
 When it runs:
     Only when at least one event ``Table`` in the config has a
     non-None ``log_format``. Configs without log formats no-op
-    entirely so pre-M14b output is byte-identical.
+    entirely so log writing is opt-in.
 
 Format string:
     Python ``str.format`` template. Placeholders must match column

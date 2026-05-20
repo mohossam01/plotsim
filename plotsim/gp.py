@@ -1,9 +1,14 @@
 """plotsim.gp — RBF Gaussian-process kernel fit for trajectory characterization.
 
-Mission 026: emits a per-archetype (or per-entity for override-bearing
-entities) RBF kernel fit into the manifest so downstream consumers can
-characterize trajectory smoothness (length scale, signal variance) without
-re-fitting their own GP against the realized metric values.
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
+
+Emits a per-archetype (or per-entity for override-bearing entities) RBF
+kernel fit into the manifest so downstream consumers can characterize
+trajectory smoothness (length scale, signal variance) without re-fitting
+their own GP against the realized metric values.
 
 This module is analytical-only and stateless:
 

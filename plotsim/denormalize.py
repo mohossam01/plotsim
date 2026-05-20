@@ -1,5 +1,10 @@
 """plotsim.denormalize — wide-table companion writer.
 
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
+
 What it does:
     Joins every fact table with the dim tables it FKs into, producing
     one wide DataFrame per fact (``<fct_name>_wide``). Pure post-process
@@ -9,7 +14,7 @@ What it does:
 
 When it runs:
     Only when ``OutputConfig.denormalized: true``. Off by default so
-    pre-M14a output is byte-identical.
+    output is opt-in.
 
 Join semantics:
     For each fact table:

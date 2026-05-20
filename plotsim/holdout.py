@@ -1,4 +1,9 @@
-"""plotsim.holdout — temporal train/holdout split for fact tables (M109).
+"""plotsim.holdout — temporal train/holdout split for fact tables.
+
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
 
 What it does:
     Slices every per-entity-per-period fact table along the period axis
@@ -20,8 +25,8 @@ What it does:
     per-row period index in the same sense — splitting them would
     duplicate state across both files. Event tables hold variable
     per-period grain rows; their date_key column is still in scope of
-    the cutoff conceptually, but the M109 acceptance criteria
-    explicitly excludes them — variable-grain rows don't have a
+    the cutoff conceptually, but they are explicitly out of scope
+    — variable-grain rows don't have a
     period-indexed grain compatible with temporal splitting (a
     multi-row event firing on the cutoff period would land in only
     one half).

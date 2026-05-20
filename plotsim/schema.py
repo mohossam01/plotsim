@@ -1,5 +1,10 @@
 """plotsim.schema — JSON Schema export for the PlotsimConfig model.
 
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
+
 Pydantic v2 emits a JSON Schema directly from the root model via
 ``model_json_schema()``; this module is a thin wrapper that pins the
 output format (Draft 2020-12, pretty-printed with stable key order) and
