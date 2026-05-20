@@ -161,6 +161,28 @@ DTYPES: frozenset[str] = frozenset(
 GRANULARITIES: frozenset[str] = frozenset({"monthly", "weekly", "daily"})
 
 
+def _format_correlation_adjustment_warning(records: list[dict]) -> str:
+    """Render the per-pair adjustment warning text.
+
+    Format is part of the public contract — downstream tooling parses
+    this string. ``stacklevel=2`` is the caller's responsibility, not
+    this function's. Lives in ``plotsim.config`` (rather than
+    ``plotsim.metrics``) so the PSD-projection validator that emits
+    the warning stays free of any metrics-layer import; ``config`` is
+    below ``metrics`` in the dependency stack.
+    """
+    parts = [
+        f"{r['metric_a']} ↔ {r['metric_b']}: "
+        f"{r['requested']:.4f} → {r['achieved']:.4f} "
+        f"(Δ{r['adjustment']:.4f})"
+        for r in records
+    ]
+    return (
+        "Correlation matrix was not positive definite. "
+        f"Adjusted {len(records)} pairs to nearest valid values: " + ", ".join(parts)
+    )
+
+
 class SurrogateKeyWarning(UserWarning):
     """Warn when a composite-grain table uses a single-column surrogate PK."""
 
@@ -1995,18 +2017,22 @@ class Table(_Frozen):
         )
 
     @model_validator(mode="after")
-    def _count_only_on_variable_dim(self) -> "Table":
-        # M117: ``count`` is the sub-entity dim row multiplier and is only
-        # meaningful on variable-grain dim tables. Default 1 is always valid;
-        # any larger value on a non-(dim+variable) table is rejected so the
-        # field never silently no-ops.
-        if self.count > 1 and not (self.type == "dim" and self.grain == "variable"):
+    def _count_only_on_variable_or_reference_dim(self) -> "Table":
+        # ``count`` declares the row multiplier on sub-entity (variable-grain)
+        # dim tables and the row floor on reference (per_reference) dim
+        # tables. Default 1 is always valid; any larger value on any other
+        # table shape is rejected so the field never silently no-ops.
+        if self.count > 1 and not (
+            self.type == "dim" and self.grain in ("variable", "per_reference")
+        ):
             raise ValueError(
                 f"table {self.name!r} has count={self.count} but type="
                 f"{self.type!r} grain={self.grain!r}; Table.count > 1 is only "
-                f"valid on dim tables with grain='variable' (sub-entity dims). "
-                f"Default count=1 produces 'one row per parent' on per_entity "
-                f"dim children."
+                f"valid on dim tables with grain='variable' (sub-entity dims) "
+                f"or grain='per_reference' (reference dims, where count is "
+                f"the row-count floor cycling the longest static column to "
+                f"fill). Default count=1 produces 'one row per parent' on "
+                f"per_entity dim children."
             )
         return self
 
@@ -3902,7 +3928,6 @@ class PlotsimConfig(_Frozen):
             return self
         # Local import: plotsim.validation imports from plotsim.config,
         # so a module-level import would create a cycle.
-        from plotsim.metrics import _format_correlation_adjustment_warning
         from plotsim.validation import (
             project_correlation_or_issue,
             project_phase_correlation_or_issue,

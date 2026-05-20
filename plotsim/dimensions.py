@@ -1,4 +1,9 @@
-"""plotsim.dimensions — dimension table builders (date spine, entity, sub-entity, reference).
+"""Internal — not part of the public API. May change without notice between
+releases. For the supported public surface, use ``plotsim`` (workflow),
+``plotsim.types`` (typed objects), ``plotsim.debug`` (lineage tracing), or
+``plotsim.manifest`` (manifest sub-types).
+
+plotsim.dimensions — dimension table builders (date spine, entity, sub-entity, reference).
 
 What it does:
     Builds every non-behavioural table the engine needs before fact/event
@@ -1099,15 +1104,22 @@ def build_dim_reference(
     locale: str | list[str] = "en_US",
     pk_prefix: Optional[str] = None,
 ) -> pd.DataFrame:
-    """Build a static reference/lookup dim. Row count = longest static-CSV column.
+    """Build a static reference/lookup dim. Row count = ``max(count, longest static-CSV column, 1)``.
+
+    When ``table_config.count`` exceeds the longest static column, the
+    longest static list is cycled (``values[i % len(values)]``) to fill
+    the extra rows; faker / generated columns produce one fresh value
+    per row independently. When ``count <= longest_static``, the longest
+    static column wins so user-declared values are never silently
+    truncated.
 
     ``pk_prefix`` overrides the first-char default for the sequential
-    PK column (0.6-M19 Fix 8) — same semantic as ``build_dim_entity``.
+    PK column — same semantic as ``build_dim_entity``.
     """
     fake = _make_faker(rng, locale)
 
-    # Determine row count: max count across static columns; default 1 if none.
-    n_rows = 1
+    # Row count: max of declared count floor and the longest static column.
+    n_rows = max(table_config.count, 1)
     for col in table_config.columns:
         parsed = parse_source(col.source)
         if isinstance(parsed, StaticSource):
@@ -1150,8 +1162,9 @@ def _ref_pk(parsed: PKSource, ctx: dict):
 def _ref_static(parsed: StaticSource, ctx: dict):
     col = ctx["col"]
     values = _split_static(parsed.value)
-    # Broadcast single-value columns; index into multi-value columns.
-    pick = values[ctx["i"]] if len(values) > 1 else values[0]
+    # Single-value columns broadcast (i % 1 == 0); multi-value columns
+    # cycle when row count exceeds the static list (count > longest_static).
+    pick = values[ctx["i"] % len(values)]
     return _coerce_static(pick, col.dtype)
 
 

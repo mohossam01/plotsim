@@ -21,7 +21,7 @@ import subprocess
 import sys
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -68,7 +68,7 @@ def generate(config: PlotsimConfig, seed: int | None = None) -> dict[str, pd.Dat
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return cast(dict[str, Any], yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
 def write_yaml(data: dict[str, Any], path: Path) -> Path:
@@ -617,7 +617,6 @@ def test_cli_subprocess_run(tmp_path: Path):
         "--seed",
         "42",
         "-q",
-        "--allow-absolute-output",
     )
     assert result.returncode == 0, f"exit={result.returncode}; stderr={result.stderr!r}"
     assert (tmp_path / "dim_date.csv").exists()

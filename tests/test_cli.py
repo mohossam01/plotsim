@@ -272,7 +272,6 @@ def test_cli_output_summary_lists_empty_tables(tmp_path: Path):
         str(tmp_path),
         "--seed",
         "1",
-        "--allow-absolute-output",
     )
     assert code == 0
     assert "evt_attrition" in out
@@ -308,21 +307,11 @@ def test_template_writes_to_file_when_output(tmp_path: Path):
         "hr",
         "-o",
         str(dst),
-        "--allow-absolute-output",
     )
     assert code == 0
     assert dst.exists()
     assert "HR" in dst.read_text(encoding="utf-8")
     assert f"Wrote {dst}" in out
-
-
-def test_template_rejects_absolute_output_without_flag(tmp_path: Path):
-    """Absolute --output path is rejected unless --allow-absolute-output."""
-    dst = tmp_path / "my.yaml"
-    code, _out, err = run_cli("template", "hr", "-o", str(dst))
-    assert code == 1
-    assert not dst.exists()
-    assert "absolute" in err.lower() or "sandbox" in err.lower()
 
 
 def test_template_unknown_name_exits_nonzero():
@@ -337,7 +326,6 @@ def test_template_output_creates_parent_dirs(tmp_path: Path):
         "saas",
         "-o",
         str(nested),
-        "--allow-absolute-output",
     )
     assert code == 0
     assert nested.exists()
@@ -355,7 +343,6 @@ def test_run_writes_csvs_to_specified_output_dir(tmp_path: Path):
         "--seed",
         "42",
         "-q",
-        "--allow-absolute-output",
     )
     assert code == 0, f"stderr={_err!r}"
     csvs = sorted(p.name for p in tmp_path.glob("*.csv"))
@@ -369,8 +356,8 @@ def test_run_writes_csvs_to_specified_output_dir(tmp_path: Path):
 def test_run_seed_override_changes_output(tmp_path: Path):
     dir_a = tmp_path / "seed_a"
     dir_b = tmp_path / "seed_b"
-    run_cli("run", str(SAAS_YAML), "-o", str(dir_a), "--seed", "1", "-q", "--allow-absolute-output")
-    run_cli("run", str(SAAS_YAML), "-o", str(dir_b), "--seed", "2", "-q", "--allow-absolute-output")
+    run_cli("run", str(SAAS_YAML), "-o", str(dir_a), "--seed", "1", "-q")
+    run_cli("run", str(SAAS_YAML), "-o", str(dir_b), "--seed", "2", "-q")
     # Different seeds must produce different facts (engagement scores will differ)
     fct_a = (dir_a / "fct_engagement.csv").read_text(encoding="utf-8")
     fct_b = (dir_b / "fct_engagement.csv").read_text(encoding="utf-8")
@@ -380,12 +367,8 @@ def test_run_seed_override_changes_output(tmp_path: Path):
 def test_run_seed_is_deterministic(tmp_path: Path):
     dir_a = tmp_path / "a"
     dir_b = tmp_path / "b"
-    run_cli(
-        "run", str(SAAS_YAML), "-o", str(dir_a), "--seed", "99", "-q", "--allow-absolute-output"
-    )
-    run_cli(
-        "run", str(SAAS_YAML), "-o", str(dir_b), "--seed", "99", "-q", "--allow-absolute-output"
-    )
+    run_cli("run", str(SAAS_YAML), "-o", str(dir_a), "--seed", "99", "-q")
+    run_cli("run", str(SAAS_YAML), "-o", str(dir_b), "--seed", "99", "-q")
     for name in ("fct_engagement.csv", "fct_revenue.csv", "dim_company.csv"):
         assert (dir_a / name).read_text(encoding="utf-8") == (dir_b / name).read_text(
             encoding="utf-8"
@@ -400,7 +383,6 @@ def test_run_validate_flag_prints_report(tmp_path: Path):
         str(tmp_path),
         "--validate",
         "-q",
-        "--allow-absolute-output",
     )
     assert code == 0
     assert "Validation:" in out
@@ -426,7 +408,6 @@ def test_run_quiet_suppresses_summary(tmp_path: Path):
         "--seed",
         "1",
         "-q",
-        "--allow-absolute-output",
     )
     assert code == 0
     assert "Generating" not in out
@@ -451,7 +432,6 @@ def test_run_strict_aborts_on_invalid(tmp_path: Path, monkeypatch):
         str(tmp_path / "out"),
         "--strict",
         "-q",
-        "--allow-absolute-output",
     )
     assert code == 1
     assert not (tmp_path / "out" / "dim_date.csv").exists()
@@ -470,7 +450,6 @@ def test_run_all_five_templates_end_to_end(tmp_path: Path):
             "--seed",
             "5",
             "-q",
-            "--allow-absolute-output",
         )
         assert code == 0, f"{name}: exit {code}, stderr={err!r}"
         # Every config should emit at least dim_date + one fact + config.yaml.
@@ -481,7 +460,7 @@ def test_run_all_five_templates_end_to_end(tmp_path: Path):
         assert facts, f"{name}: no fct_*.csv produced"
 
 
-# --- SEC-01: CLI path sandbox default ----------------------------------------
+# --- CLI output-path acceptance ----------------------------------------------
 
 
 def _write_saas_with_output_dir(dst: Path, output_directory: str) -> Path:
@@ -495,44 +474,9 @@ def _write_saas_with_output_dir(dst: Path, output_directory: str) -> Path:
     return dst
 
 
-def test_cli_rejects_config_absolute_output_dir(tmp_path: Path, monkeypatch):
-    """SEC-01: a config with an absolute ``output.directory`` is blocked by
-    default. The CLI exits non-zero and writes nothing to the absolute target.
-    """
-    monkeypatch.chdir(tmp_path)
-    rogue = tmp_path / "rogue_target"
-    cfg_path = _write_saas_with_output_dir(
-        tmp_path / "abs.yaml",
-        str(rogue.resolve()),
-    )
-    code, _out, err = run_cli("run", str(cfg_path), "--seed", "1", "-q")
-    assert code == 1
-    assert "absolute" in err.lower()
-    assert not rogue.exists() or not any(rogue.glob("*.csv"))
-
-
-def test_cli_rejects_config_dotdot_output_dir(tmp_path: Path, monkeypatch):
-    """SEC-01: ``../sibling`` in ``output.directory`` resolves outside the
-    cwd sandbox and is rejected. Nothing is written above cwd.
-    """
-    workdir = tmp_path / "work"
-    workdir.mkdir()
-    monkeypatch.chdir(workdir)
-    cfg_path = _write_saas_with_output_dir(
-        workdir / "dotdot.yaml",
-        "../escape/hatch",
-    )
-    code, _out, err = run_cli("run", str(cfg_path), "--seed", "1", "-q")
-    assert code == 1
-    assert "escapes" in err.lower() or "traversal" in err.lower()
-    sibling = tmp_path / "escape"
-    assert not sibling.exists() or not any(sibling.rglob("*.csv"))
-
-
-def test_cli_allow_absolute_output_flag_writes_absolute_path(tmp_path: Path):
-    """SEC-01: ``--allow-absolute-output`` bypasses the sandbox and writes to
-    an absolute path supplied via ``-o``.
-    """
+def test_cli_absolute_output_dir_writes_to_target(tmp_path: Path):
+    """Absolute ``-o`` paths write directly to the target. The CLI owns
+    the user's filesystem — no sandbox between the path and the write."""
     out_dir = tmp_path / "freely_chosen"
     code, _out, err = run_cli(
         "run",
@@ -542,16 +486,14 @@ def test_cli_allow_absolute_output_flag_writes_absolute_path(tmp_path: Path):
         "--seed",
         "42",
         "-q",
-        "--allow-absolute-output",
     )
     assert code == 0, f"stderr={err!r}"
     assert (out_dir / "dim_date.csv").exists()
 
 
-def test_cli_relative_output_dir_unchanged_behavior(tmp_path: Path, monkeypatch):
-    """SEC-01: a normal config with a relative ``output.directory`` resolves
-    inside cwd. No regression for the 99% common path.
-    """
+def test_cli_relative_output_dir_resolves_under_cwd(tmp_path: Path, monkeypatch):
+    """A relative ``output.directory`` resolves inside cwd by Python's
+    normal path semantics — no special-case handling in the CLI."""
     monkeypatch.chdir(tmp_path)
     cfg_path = _write_saas_with_output_dir(
         tmp_path / "rel.yaml",
@@ -622,7 +564,6 @@ def test_run_accepts_builder_yaml(tmp_path: Path):
         str(tmp_path),
         "--validate",
         "-q",
-        "--allow-absolute-output",
     )
     assert code == 0, f"stderr={err!r}"
     csvs = sorted(p.name for p in tmp_path.glob("*.csv"))

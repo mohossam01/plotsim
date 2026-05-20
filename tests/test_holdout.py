@@ -1,11 +1,12 @@
-"""M109 — temporal holdout split tests.
+"""Temporal holdout split tests.
 
 Covers:
 
 * ``HoldoutConfig`` defaults and ``extra="forbid"``
 * Load-time validation gates (target_metric required, numeric fact metric,
-  non-empty quality_issues forbidden, holdout_periods bounds,
-  min_training_periods floor)
+  holdout_periods bounds, min_training_periods floor)
+* Quality + holdout combined: both ``_train`` and ``_holdout`` files
+  carry their proportional share of injected quality issues
 * End-to-end CLI / write_tables emits ``{table}_train`` and
   ``{table}_holdout`` companions for every per_entity_per_period fact
   table; dim/bridge/event tables are NOT split
@@ -212,14 +213,22 @@ def test_min_training_periods_floor_raises(tmp_path):
         load_config(target)
 
 
-def test_quality_injection_combo_raises_at_load(tmp_path):
-    target = _patched_yaml(
+# --- Quality + holdout combined ---------------------------------------------
+
+
+def test_quality_and_holdout_combine_splits_carry_proportional_nulls(tmp_path):
+    """Both ``_train`` and ``_holdout`` files carry their share of
+    injected nulls when ``quality`` and ``holdout`` are configured
+    together. The unsplit ``fct_engagement.csv`` is the corrupted full
+    table; the splits are slices of it by ``date_key``.
+    """
+    cfg_path = _patched_yaml(
         SAAS_YAML,
         {
             "holdout": {
                 "enabled": True,
                 "target_metric": "engagement",
-                "holdout_periods": 4,
+                "holdout_periods": 6,
             },
             "quality": {
                 "quality_issues": [
@@ -227,18 +236,32 @@ def test_quality_injection_combo_raises_at_load(tmp_path):
                         "type": "null_injection",
                         "target_table": "fct_engagement",
                         "target_columns": ["engagement_score"],
-                        "rate": 0.05,
+                        "rate": 0.20,
                     }
                 ],
             },
         },
         tmp_path / "saas.yaml",
     )
-    with pytest.raises(
-        ValueError,
-        match="holdout cannot be combined with quality_issues",
-    ):
-        load_config(target)
+    _cfg, _tables, _state, _manifest, target = _run_template(
+        cfg_path,
+        tmp_path / "out",
+    )
+
+    unsplit = pd.read_csv(target / "fct_engagement.csv")
+    train = pd.read_csv(target / "fct_engagement_train.csv")
+    holdout = pd.read_csv(target / "fct_engagement_holdout.csv")
+
+    assert len(train) + len(holdout) == len(unsplit)
+
+    train_nulls = int(train["engagement_score"].isna().sum())
+    holdout_nulls = int(holdout["engagement_score"].isna().sum())
+    unsplit_nulls = int(unsplit["engagement_score"].isna().sum())
+
+    assert unsplit_nulls > 0, "rate=0.20 should produce some nulls"
+    assert train_nulls + holdout_nulls == unsplit_nulls
+    assert train_nulls > 0, "training slice should carry some injected nulls"
+    assert holdout_nulls > 0, "holdout slice should carry some injected nulls"
 
 
 # --- Disabled is backward-compatible ----------------------------------------

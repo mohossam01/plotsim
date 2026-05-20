@@ -144,7 +144,6 @@ def test_run_succeeds_and_emits_expected_tables(name, tmp_path):
         "-o",
         str(out_dir),
         "-q",
-        "--allow-absolute-output",
     )
     assert code == 0
 
@@ -169,7 +168,6 @@ def test_education_dim_student_has_scd_columns(tmp_path):
         "-o",
         str(out_dir),
         "-q",
-        "--allow-absolute-output",
     )
     assert code == 0
 
@@ -197,7 +195,6 @@ def test_education_fct_engagement_has_stage_column(tmp_path):
         "-o",
         str(out_dir),
         "-q",
-        "--allow-absolute-output",
     )
     assert code == 0
 
@@ -338,7 +335,6 @@ def test_template_output_is_byte_identical_across_runs(name, tmp_path):
             "-o",
             str(out_dir),
             "-q",
-            "--allow-absolute-output",
         )
         assert code == 0
 

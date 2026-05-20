@@ -1,4 +1,9 @@
-"""plotsim.validation — post-generation integrity and coherence checks.
+"""Internal — not part of the public API. May change without notice between
+releases. For the supported public surface, use ``plotsim`` (workflow),
+``plotsim.types`` (typed objects), ``plotsim.debug`` (lineage tracing), or
+``plotsim.manifest`` (manifest sub-types).
+
+plotsim.validation — post-generation integrity and coherence checks.
 
 What it does:
     Runs a generated table set (the dict returned by
@@ -437,11 +442,12 @@ def validate_holdout_config(config: PlotsimConfig) -> list[str]:
          (int/float) column on a fact table. Threshold-only metrics
          (e.g. churn flags emitted as boolean event columns) cannot be
          training targets in this version.
-      5. ``quality.quality_issues`` must be empty. Holdout slices
-         operate on the clean fact tables; combining them with quality
-         injection would leave the train/holdout split's semantics
-         silently dependent on whether corruption was applied before
-         or after the slice. Deferred to a future mission.
+
+    Holdout and ``quality.quality_issues`` may now be combined: quality
+    is applied to the full fact table and the train/holdout split runs
+    on the corrupted dict, so both slices carry their proportional share
+    of injected issues. Late-arriving rows land in whichever half their
+    shifted ``date_key`` resolves to.
     """
     errors: list[str] = []
     cfg = config.holdout
@@ -495,9 +501,6 @@ def validate_holdout_config(config: PlotsimConfig) -> list[str]:
                 f"any fact table; only numeric fact metrics can serve as "
                 f"prediction targets"
             )
-
-    if config.quality.quality_issues:
-        errors.append("holdout cannot be combined with quality_issues in this version")
 
     return errors
 

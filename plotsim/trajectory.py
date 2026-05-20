@@ -1,5 +1,10 @@
 """plotsim.trajectory — stitch archetype curve segments into master trajectories.
 
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
+
 What it does:
     Given an Archetype (ordered list of CurveSegments covering [0, 1] with no
     gaps) and a period count, produces a length-n_periods array in [0, 1] by
@@ -8,10 +13,10 @@ What it does:
     boundaries are preserved — the engine does not smooth them.
 
     Zero randomness lives here. This module is a pure function of its inputs.
-    Metric generators (Mission 004) read trajectory[period] and shape values
-    around that position. The trajectory is the single source of truth for
-    "where is this entity at time t" across all metrics — that is the
-    trajectory-first invariant.
+    Metric generators read trajectory[period] and shape values around that
+    position. The trajectory is the single source of truth for "where is
+    this entity at time t" across all metrics — that is the trajectory-first
+    invariant.
 
 Input:
     Archetype (curve_segments), n_periods, optional entity overrides dict.

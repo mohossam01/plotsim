@@ -37,7 +37,7 @@ from plotsim.manifest import build_manifest
 from plotsim.schema import SCHEMA_FILENAME, write_schema
 from plotsim.tables import generate_tables_with_state
 from plotsim.validation import validate_tables
-from plotsim.output import _resolve_target, write_tables
+from plotsim.output import write_tables
 
 
 TEMPLATE_PREFIX = "sample_"
@@ -284,30 +284,20 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
 
     output_dir = Path(args.output_dir) if args.output_dir else None
-    # SEC-01: sandbox every CLI write under cwd by default so a crafted config
-    # (or a crafted -o flag) can't scribble to /etc/, the user's home, or any
-    # other absolute location. ``--allow-absolute-output`` is the documented
-    # escape hatch for power users who deliberately want to write elsewhere.
-    base_dir = None if args.allow_absolute_output else Path.cwd()
     try:
-        # F5 (M102): the CLI is the wall-clock-stamp consumer of the
-        # validation report; library callers default to generated_at=None
-        # and get a deterministic config-fingerprint instead.
+        # The CLI is the wall-clock-stamp consumer of the validation report;
+        # library callers default to generated_at=None and get a
+        # deterministic config-fingerprint instead.
         target = write_tables(
             tables,
             config,
             report,
             output_dir=output_dir,
-            base_dir=base_dir,
             generated_at=_dt.datetime.now(),
             manifest=manifest,
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
-        print(
-            "Hint: pass --allow-absolute-output to bypass the cwd sandbox.",
-            file=sys.stderr,
-        )
         return 1
 
     if not args.quiet:
@@ -451,18 +441,7 @@ def cmd_schema(args: argparse.Namespace) -> int:
         print(_json.dumps(generate_schema(), indent=2, ensure_ascii=False))
         return 0
     else:
-        # Sandbox --output to cwd by default; --allow-absolute-output opts
-        # out, mirroring the same flag on the ``run`` subcommand.
-        base_dir = None if args.allow_absolute_output else Path.cwd()
-        try:
-            dst = _resolve_target(Path(args.output), base_dir)
-        except ValueError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            print(
-                "Hint: pass --allow-absolute-output to bypass the cwd sandbox.",
-                file=sys.stderr,
-            )
-            return 1
+        dst = Path(args.output)
     written = write_schema(dst)
     print(f"Wrote {written}")
     return 0
@@ -479,18 +458,7 @@ def cmd_template(args: argparse.Namespace) -> int:
         return 1
 
     if args.output:
-        # Sandbox --output to cwd by default; --allow-absolute-output opts
-        # out, mirroring the same flag on the ``run`` subcommand.
-        base_dir = None if args.allow_absolute_output else Path.cwd()
-        try:
-            dst = _resolve_target(Path(args.output), base_dir)
-        except ValueError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            print(
-                "Hint: pass --allow-absolute-output to bypass the cwd sandbox.",
-                file=sys.stderr,
-            )
-            return 1
+        dst = Path(args.output)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dst)
         print(f"Wrote {dst}")
@@ -536,16 +504,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_p.add_argument("--quiet", "-q", action="store_true")
     run_p.add_argument(
-        "--allow-absolute-output",
-        action="store_true",
-        help=(
-            "Bypass the cwd path sandbox (SEC-01). Permits absolute "
-            "output_dir values and ..-segment traversal. Only use this "
-            "when you deliberately need to write outside the working "
-            "directory."
-        ),
-    )
-    run_p.add_argument(
         "--allow-large-dataset",
         action="store_true",
         help=(
@@ -590,15 +548,6 @@ def build_parser() -> argparse.ArgumentParser:
     tmpl_p = subparsers.add_parser("template", help="Copy a sample config")
     tmpl_p.add_argument("name", help="Template name (see list-templates)")
     tmpl_p.add_argument("--output", "-o", default=None, help="Destination path (default: stdout)")
-    tmpl_p.add_argument(
-        "--allow-absolute-output",
-        action="store_true",
-        help=(
-            "Bypass the cwd path sandbox. Permits absolute --output values "
-            "and ..-segment traversal. Only use this when you deliberately "
-            "need to write outside the working directory."
-        ),
-    )
     tmpl_p.set_defaults(func=cmd_template)
 
     schema_p = subparsers.add_parser(
@@ -610,15 +559,6 @@ def build_parser() -> argparse.ArgumentParser:
         "-o",
         default=None,
         help=(f"Destination path (default: ./{SCHEMA_FILENAME}). Pass '-' to write to stdout."),
-    )
-    schema_p.add_argument(
-        "--allow-absolute-output",
-        action="store_true",
-        help=(
-            "Bypass the cwd path sandbox. Permits absolute --output values "
-            "and ..-segment traversal. Only use this when you deliberately "
-            "need to write outside the working directory."
-        ),
     )
     schema_p.set_defaults(func=cmd_schema)
 

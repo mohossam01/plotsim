@@ -1,4 +1,9 @@
-"""plotsim.output — CSV / Parquet / JSONL file writing.
+"""Internal — not part of the public API. May change without notice between
+releases. For the supported public surface, use ``plotsim`` (workflow),
+``plotsim.types`` (typed objects), ``plotsim.debug`` (lineage tracing), or
+``plotsim.manifest`` (manifest sub-types).
+
+plotsim.output — CSV / Parquet / JSONL file writing.
 
 What it does:
     Takes the dict of DataFrames returned by ``plotsim.tables.generate_tables``
@@ -1311,7 +1316,6 @@ def write_tables(
     report: Optional[ValidationReport] = None,
     output_dir: str | Path | None = None,
     float_format: str = FLOAT_FORMAT,
-    base_dir: str | Path | None = None,
     generated_at: Optional[_dt.datetime] = None,
     manifest: Optional[ManifestSchema] = None,
 ) -> Path:
@@ -1331,13 +1335,7 @@ def write_tables(
     that want to block on invalid output should check ``report.ok`` before
     calling this function.
 
-    FIX-08 / SF-2: ``base_dir`` is an optional sandbox root for hosted
-    deployments (Streamlit, FastAPI). When set, the resolved target must
-    live under ``base_dir`` — absolute-path overrides and ``..`` traversal
-    are rejected with :class:`ValueError`. The CLI default (``base_dir=None``)
-    preserves full user control over the filesystem.
-
-    M105: when ``manifest`` is supplied AND ``config.manifest.include`` is
+    When ``manifest`` is supplied AND ``config.manifest.include`` is
     True, ``manifest.json`` is written alongside the table files. The
     caller (CLI's ``cmd_run`` and library users that call
     ``generate_tables_with_state``) is responsible for building the
@@ -1351,7 +1349,7 @@ def write_tables(
     if report is None:
         report = validate_tables(config, tables)
     raw_target = Path(output_dir) if output_dir is not None else Path(config.output.directory)
-    target = _resolve_target(raw_target, base_dir)
+    target = raw_target
     target.mkdir(parents=True, exist_ok=True)
 
     # M107: post-generation data-quality injection. Clean ``tables`` are
@@ -1410,7 +1408,7 @@ def write_tables(
             if getattr(config.output, "denormalized", False)
             else None
         )
-        sql_holdout = split_fact_tables(config, tables) if config.holdout.enabled else None
+        sql_holdout = split_fact_tables(config, tables_to_write) if config.holdout.enabled else None
         _write_sql_dump(
             tables_to_write,
             config,
@@ -1475,18 +1473,20 @@ def write_tables(
     write_config_copy(config, target)
     write_validation_report(report, target, generated_at=generated_at, config=config)
 
-    # M109: temporal train/holdout split. Mutually exclusive with
-    # quality injection at config load, so ``tables_to_write`` here
-    # matches the clean ``tables`` dict whenever ``holdout.enabled`` is
-    # true. We still walk ``tables`` (the clean dict) explicitly to
-    # make that invariant visible at the call site.
-    # 0.6-M16c: under format=sql, holdout splits are emitted inside
-    # ``data.sql`` by ``_write_sql_dump`` above — the per-split file
-    # writes are skipped here. The manifest's HoldoutInfo stitching
-    # below still fires regardless of format.
+    # Temporal train/holdout split. Splits the post-quality
+    # ``tables_to_write`` dict so quality-injected rows land in the
+    # train/holdout slices in their natural date_key positions
+    # (late-arrival rows in particular ride their shifted date_key
+    # into whichever half it resolves to). Quality is a no-op when
+    # ``quality.quality_issues`` is empty, in which case
+    # ``tables_to_write is tables``.
+    # Under format=sql, holdout splits are emitted inside ``data.sql``
+    # by ``_write_sql_dump`` above — the per-split file writes are
+    # skipped here. The manifest's HoldoutInfo stitching below still
+    # fires regardless of format.
     holdout_splits: dict[str, tuple[pd.DataFrame, pd.DataFrame]] = {}
     if config.holdout.enabled and output_format != "sql":
-        holdout_splits = split_fact_tables(config, tables)
+        holdout_splits = split_fact_tables(config, tables_to_write)
         for name, (train_df, holdout_df) in holdout_splits.items():
             write_single_table(
                 f"{name}_train",
@@ -1602,43 +1602,3 @@ def _write_entity_features(
             lineterminator="\n",
         )
     return path
-
-
-def _resolve_target(
-    raw_target: Path,
-    base_dir: str | Path | None,
-) -> Path:
-    """Resolve ``raw_target`` against an optional sandbox ``base_dir``.
-
-    When ``base_dir`` is ``None``, the target is returned as-is (the CLI
-    contract — the user owns their filesystem). When ``base_dir`` is set:
-
-      * Absolute targets are rejected — the caller supplies a relative
-        subpath under the sandbox.
-      * ``..`` segments that escape ``base_dir`` are rejected after
-        normalization.
-      * The nested directory is created as needed inside ``base_dir``.
-
-    Paths are compared after ``Path.resolve()`` on ``base_dir`` so symlinks
-    in the sandbox root itself resolve consistently; the target is joined
-    into the resolved base and re-resolved to catch traversal.
-    """
-    if base_dir is None:
-        return raw_target
-    sandbox = Path(base_dir).resolve()
-    sandbox.mkdir(parents=True, exist_ok=True)
-    if raw_target.is_absolute():
-        raise ValueError(
-            f"write_tables: output_dir {str(raw_target)!r} is an absolute "
-            f"path, which is not allowed when base_dir={str(base_dir)!r} "
-            f"is set; pass a relative subpath under base_dir instead"
-        )
-    resolved = (sandbox / raw_target).resolve()
-    try:
-        resolved.relative_to(sandbox)
-    except ValueError:
-        raise ValueError(
-            f"write_tables: output_dir {str(raw_target)!r} escapes "
-            f"base_dir {str(base_dir)!r}; parent-traversal is not allowed"
-        ) from None
-    return resolved

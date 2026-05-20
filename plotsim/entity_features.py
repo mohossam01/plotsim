@@ -1,4 +1,9 @@
-"""plotsim.entity_features — flat per-entity feature table builder (M108).
+"""plotsim.entity_features — flat per-entity feature table builder.
+
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
 
 What it does:
     Aggregates the temporal fact tables produced by ``plotsim.tables`` into

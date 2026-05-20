@@ -362,6 +362,76 @@ def test_dim_reference_dtype_coercion():
     assert df["count"].tolist() == [1, 2]
 
 
+def test_dim_reference_count_gt_longest_static_cycles():
+    """``count: 12`` on a per_reference dim with a 5-element static
+    column cycles the static list to fill 12 rows; faker columns
+    generate one fresh value per row independently.
+    """
+    tbl = Table(
+        name="dim_channel",
+        type="dim",
+        grain="per_reference",
+        columns=[
+            Column(name="channel_id", dtype="id", source="pk"),
+            Column(
+                name="tier", dtype="string", source="static:bronze,silver,gold,platinum,diamond"
+            ),
+            Column(name="display_name", dtype="string", source="generated:faker.company"),
+        ],
+        primary_key="channel_id",
+        count=12,
+    )
+    df = build_dim_reference(tbl, _rng(0))
+    assert len(df) == 12
+    expected_tiers = ["bronze", "silver", "gold", "platinum", "diamond"] * 3
+    assert df["tier"].tolist() == expected_tiers[:12]
+    assert df["channel_id"].is_unique
+    # Faker columns produce a fresh value per row (no cycling).
+    assert df["display_name"].nunique() == 12
+
+
+def test_dim_reference_count_le_longest_static_longest_wins():
+    """``count: 3`` on a per_reference dim with a 5-element static
+    column produces 5 rows — the longest static wins so declared values
+    are never silently truncated.
+    """
+    tbl = Table(
+        name="dim_tier",
+        type="dim",
+        grain="per_reference",
+        columns=[
+            Column(name="tier_id", dtype="id", source="pk"),
+            Column(name="label", dtype="string", source="static:a,b,c,d,e"),
+        ],
+        primary_key="tier_id",
+        count=3,
+    )
+    df = build_dim_reference(tbl, _rng(0))
+    assert len(df) == 5
+    assert df["label"].tolist() == ["a", "b", "c", "d", "e"]
+
+
+def test_dim_reference_count_only_no_static_uses_count():
+    """``count: 8`` on a per_reference dim with only faker columns
+    produces 8 rows — count is the row floor when no static column
+    constrains the size.
+    """
+    tbl = Table(
+        name="dim_partner",
+        type="dim",
+        grain="per_reference",
+        columns=[
+            Column(name="partner_id", dtype="id", source="pk"),
+            Column(name="partner_name", dtype="string", source="generated:faker.company"),
+        ],
+        primary_key="partner_id",
+        count=8,
+    )
+    df = build_dim_reference(tbl, _rng(0))
+    assert len(df) == 8
+    assert df["partner_id"].is_unique
+
+
 # --- dim_subentity -----------------------------------------------------------
 
 

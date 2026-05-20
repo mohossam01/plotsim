@@ -1,11 +1,16 @@
 """plotsim.curves — composable mathematical curves producing [0,1] trajectories.
 
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
+
 What it does:
     Defines the curve library (sigmoid, exp_decay, step, logistic, plateau,
     oscillating, compound, sawtooth). Each curve takes a normalised time array
     plus curve-specific parameters and returns trajectory values in [0,1].
     The module also exposes CURVE_REGISTRY and evaluate_segment — the single
-    entry point used by the trajectory engine (Mission 003).
+    entry point used by the trajectory engine.
 
 Input:
     t (np.ndarray, values in [0,1], monotonically increasing within a segment)
