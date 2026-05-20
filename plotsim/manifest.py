@@ -39,9 +39,8 @@ Design notes:
       ``indent=2``, ``ensure_ascii=False``, and a trailing newline.
       Every float in the trajectory samples is funneled through
       ``float(...)`` so numpy types never leak into the wire format —
-      the M104 schema-export mission established that pyarrow / numpy
-      types break round-trips, and the manifest is downstream of the
-      same constraint.
+      pyarrow / numpy types break JSON round-trips, and the manifest
+      sits downstream of that constraint.
     - Trajectory sampling is deterministic-by-construction: the entity
       subset is the first ``ceil(n * sample_rate)`` entities under
       sorted-name order. No RNG is consumed, so the manifest ordering
@@ -68,64 +67,66 @@ from plotsim.config import (
 
 
 MANIFEST_FILENAME = "manifest.json"
-# 0.6-M5: bumped 1.0 → 1.1 for the additive ``causal_graph`` /
+# Schema 1.1 added the ``causal_graph`` /
 # ``correlations`` / ``outlier_injections`` sections. All three default to
 # ``[]`` or ``None`` so manifests on disk produced by 1.0 readers parse
 # unchanged; 1.1 readers see the new fields populated.
-# 0.6-M8a: bumped 1.1 → 1.2 for the additive per-entity
+# Schema 1.2 added the per-entity
 # ``EntityArchetypeAssignment.active_window`` field. ``None`` default
 # means manifests on disk produced by 1.1 readers parse unchanged; 1.2
 # readers see the new field populated for every entity (the default
 # ``start_period=0`` produces ``ActiveWindow(start=0, end=n_periods)``,
 # which is non-load-bearing but explicit).
-# 0.6-M8c: bumped 1.2 → 1.3 for the additive
+# Schema 1.3 added the additive
 # ``EntityArchetypeAssignment.treatment`` field and the top-level
 # ``treatment_cohorts`` list. Both default to ``None`` / ``[]`` so
 # manifests on disk produced by 1.2 readers parse unchanged; 1.3
 # readers see the new fields populated only when the config uses
-# the M8c surface (treatment-free configs leave both empty).
-# 0.6-M11: bumped 1.3 → 1.4 for the additive ``correlation_phases``
+# the treatment surface (treatment-free configs leave both empty).
+# Schema 1.4 added the ``correlation_phases``
 # summary list and the optional ``phase_index`` field on
 # ``CorrelationAdjustment`` / ``CorrelationCompensation`` /
 # ``CorrelationEntry``. ``phase_index`` defaults to ``None`` (baseline)
 # so 1.3-emitted records re-read clean on a 1.4 parser; the new
 # top-level list defaults to ``[]``. Configs without
-# ``correlation_phases`` produce a 1.4 manifest byte-equivalent to 1.3
-# modulo the schema_version string and the empty list.
-# Bumped 1.4 → 1.5 for the additive ``source_entity_mappings`` list.
+# ``correlation_phases`` produce a 1.4 manifest byte-identical to the
+# 1.3 lane modulo the schema_version string and the empty list.
+# Schema 1.5 added the ``source_entity_mappings`` list.
 # Configs without ``multi_source`` produce an empty list (the default),
 # so 1.4 readers parse 1.5 manifests cleanly except for the new field.
 # Multi-source configs populate the list with one record per
 # (entity, source, dim_table) tuple — the ground-truth answer key for
 # entity-resolution exercises.
-# 0.6-M18: bumped 1.5 → 1.6 for the additive ``parent_child_relations``
+# Schema 1.6 added the ``parent_child_relations``
 # list. Configs without per_parent_row child tables produce an empty
 # list (the default), so 1.5 readers parse 1.6 manifests cleanly except
 # for the new field. Configs with parent/child grain populate the list
 # with one record per (parent_table, child_table) edge — the metadata
 # downstream exercises need to enumerate header/detail pairings without
 # re-scanning column sources.
-# 0.6-M22: bumped 1.6 → 1.7 for the optional ``noise_config`` field.
+# Schema 1.7 added the optional ``noise_config`` field.
 # ``None`` by default and on every config that runs with
-# ``noise.scale_with_trajectory=False`` (the historical lane), so 1.6
+# ``noise.scale_with_trajectory=False`` (the default lane), so 1.6
 # readers parse 1.7 manifests cleanly. Populated only when the
-# heteroscedastic-noise feature is enabled — keeps default-off runs
-# byte-equivalent to pre-M22 modulo the schema version string.
-# 0.6-M23: bumped 1.7 → 1.8 for ``noise_family`` and ``degrees_of_freedom``
+# heteroscedastic-noise feature is enabled — default-off runs produce
+# a manifest byte-identical to the prior lane modulo the schema version
+# string.
+# Schema 1.8 added ``noise_family`` and ``degrees_of_freedom``
 # on ``NoiseConfigInfo``. Emission criterion widens to also cover
 # non-gaussian families (``noise_family != "gaussian"``) so the manifest
 # records the realized noise family whenever it diverges from the
-# historical lane, not only when heteroscedastic amplitude is on.
+# gaussian default, not only when heteroscedastic amplitude is on.
 # Default-family default-amplitude runs still emit ``noise_config=None``.
-# 0.6-M24: bumped 1.8 → 1.9 for the additive ``target_metric`` field on
+# Schema 1.9 added the ``target_metric`` field on
 # both ``TreatmentAssignment`` (per-entity) and ``TreatmentCohort``
-# (per-cohort). Defaults to ``None`` (trajectory-wide lift, the pre-M24
-# behaviour), so configs without per-metric targeting emit a 1.9
-# manifest byte-equivalent to 1.8 modulo the schema version string and
-# the new field's null default. Populated when the entity's
+# (per-cohort). Defaults to ``None`` (trajectory-wide lift, the
+# unset-target-metric default), so configs without per-metric targeting
+# emit a 1.9 manifest byte-identical to the 1.8 lane modulo the schema
+# version string and the new field's null default. Populated when the
+# entity's
 # ``treatment_target_metric`` names a metric — the lift then applies
 # only to that metric's effective-position evaluation.
-# Bumped 1.9 → 1.10 for three additive sections summarizing the engine's
+# Schema 1.10 added three sections summarizing the engine's
 # realized signal layer alongside the existing trajectory tape:
 #   * ``seasonal_decomposition`` — the global per-period seasonal-strength
 #     array plus the per-metric / per-entity sensitivities used to scale
@@ -140,9 +141,9 @@ MANIFEST_FILENAME = "manifest.json"
 #     the correlation. Empty dict when correlations are absent or when
 #     ``entity_metrics`` was not threaded.
 # Configs without correlations or seasonality emit a 1.10 manifest
-# byte-equivalent to 1.9 modulo the schema version string and the three
-# new empty containers.
-# Bumped 1.10 -> 1.11 for the additive ``per_metric_overrides`` field on
+# byte-identical to the 1.9 lane modulo the schema version string and
+# the three new empty containers.
+# Schema 1.11 added the ``per_metric_overrides`` field on
 # ``NoiseConfigInfo`` — populated when at least one metric declares
 # ``Metric.noise_override``, ``None`` otherwise. Emission criterion for
 # the whole ``noise_config`` block widens to also fire when any per-metric
@@ -164,7 +165,7 @@ class _ManifestBase(BaseModel):
 
 
 class ActiveWindow(_ManifestBase):
-    """0.6-M8a: an entity's active period range.
+    """An entity's active period range.
 
     ``start`` is the first period at which the entity is present (inclusive,
     matches ``Entity.start_period``). ``end`` is the exclusive upper bound
@@ -180,7 +181,7 @@ class ActiveWindow(_ManifestBase):
 
 
 class TreatmentAssignment(_ManifestBase):
-    """0.6-M8c: an entity's treatment / control assignment.
+    """An entity's treatment / control assignment.
 
     Four fields, all sourced from the matching ``Entity`` fields:
 
@@ -191,16 +192,17 @@ class TreatmentAssignment(_ManifestBase):
       * ``start_period`` — the absolute period index at which the lift
         kicks in. Pre-treatment periods (``period_index < start_period``)
         see the same trajectory as the control arm.
-      * ``target_metric`` — M24 per-metric targeting. ``None`` means
-        the lift applies trajectory-wide (every metric sees it, the
-        pre-M24 default); a metric name restricts the lift to that
-        metric only. Carried on both treatment and control entities
+      * ``target_metric`` — per-metric targeting for the lift.
+        ``None`` means the lift applies trajectory-wide (every metric
+        sees it, the trajectory-wide default); a metric name restricts
+        the lift to that metric only. Carried on both treatment and
+        control entities
         for ground-truth symmetry — control arms have no lift to gate.
 
     Emitted only for entities with at least one treatment field set.
     Default-only entities (no group label, no lift, no start period,
     no target metric) get ``treatment=None`` on their
-    ``EntityArchetypeAssignment`` so the M8c manifest field is
+    ``EntityArchetypeAssignment`` so the treatment manifest field is
     invisible to non-A/B test datasets.
     """
 
@@ -213,14 +215,14 @@ class TreatmentAssignment(_ManifestBase):
 class EntityArchetypeAssignment(_ManifestBase):
     """Single (entity, archetype) ground-truth pair.
 
-    0.6-M8a: ``active_window`` carries the entity's per-(start, end)
-    period range. ``None`` on manifests written by pre-1.2 readers; new
+    ``active_window`` carries the entity's per-(start, end) period
+    range. ``None`` on manifests written by pre-1.2 readers; new
     manifests always populate it (default entities get ``(0, n_periods)``).
 
-    0.6-M8c: ``treatment`` carries the entity's treatment assignment.
-    ``None`` on manifests written by pre-1.3 readers AND on entities
-    without any treatment fields set; populated for every entity with
-    at least one treatment field set.
+    ``treatment`` carries the entity's treatment assignment. ``None``
+    on manifests written by pre-1.3 readers AND on entities without
+    any treatment fields set; populated for every entity with at least
+    one treatment field set.
     """
 
     entity: str
@@ -230,7 +232,7 @@ class EntityArchetypeAssignment(_ManifestBase):
 
 
 class TreatmentCohort(_ManifestBase):
-    """0.6-M8c: aggregate ground-truth record for one treatment cohort.
+    """Aggregate ground-truth record for one treatment cohort.
 
     Emitted at the manifest level (one entry per distinct
     ``treatment_group`` label across all entities). Aggregates the
@@ -249,10 +251,11 @@ class TreatmentCohort(_ManifestBase):
         for the cohort. Most A/B tests use one start period per cohort,
         so this is the headline value; if the cohort has heterogeneous
         starts (rare, but supported), pick the most common.
-      * ``target_metric`` — M24 per-metric targeting. ``None`` when
-        every entity in the cohort applies the lift trajectory-wide
-        (the pre-M24 default), or when no entity in the cohort
-        declares a target metric. Otherwise the modal target metric
+      * ``target_metric`` — per-metric targeting for the lift.
+        ``None`` when every entity in the cohort applies the lift
+        trajectory-wide (the trajectory-wide default), or when no
+        entity in the cohort declares a target metric. Otherwise the
+        modal target metric
         across the cohort — heterogeneous cohorts (rare; segments
         normally map 1:1 to cohort labels and carry one
         ``TreatmentConfig.target_metric``) report their most-common
@@ -322,7 +325,7 @@ class BridgeInfo(_ManifestBase):
 
 
 class BridgeAssociationRecord(_ManifestBase):
-    """M107: ground-truth M:M associations for one bridge × one entity.
+    """Ground-truth M:M associations for one bridge × one entity.
 
     Records which second-dim entries each first-dim entity associated
     with on a given bridge. ``targets`` is the list of second-dim FK
@@ -339,7 +342,7 @@ class BridgeAssociationRecord(_ManifestBase):
 
 
 class QualityInjection(_ManifestBase):
-    """M107: ground-truth record of one quality-issue corruption.
+    """Ground-truth record of one quality-issue corruption.
 
     Recorded per (issue_index, table, column) so a downstream consumer
     can recover the clean cell values for any corrupted row without
@@ -365,7 +368,7 @@ class QualityInjection(_ManifestBase):
 
 
 class SCDEvent(_ManifestBase):
-    """M106: one SCD Type 2 band crossing for one entity in one dim table.
+    """One SCD Type 2 band crossing for one entity in one dim table.
 
     Recorded only for *transitions* — the entity's initial band at
     period 0 is reflected in the dim table itself but does not
@@ -391,7 +394,7 @@ class SCDEvent(_ManifestBase):
 
 
 class CorrelationAdjustment(_ManifestBase):
-    """M111: ground-truth record of one Higham nearest-PD adjustment.
+    """Ground-truth record of one Higham nearest-PD adjustment.
 
     Emitted in the manifest's ``correlation_adjustments`` list when the
     user-specified correlation matrix was not positive-definite and had
@@ -406,11 +409,11 @@ class CorrelationAdjustment(_ManifestBase):
     ``correlation_adjustments=null`` and an empty list with one entry
     rounded out by tolerance never collide.
 
-    0.6-M11: ``phase_index`` identifies which correlation window emitted
-    this adjustment. ``None`` = baseline ``config.correlations``; an
-    integer = the index into ``config.correlation_phases``. Backwards
-    compatible: pre-M11 manifests have no entries with ``phase_index``
-    set, and the default-None field reads cleanly on M11 parsers.
+    ``phase_index`` identifies which correlation window emitted this
+    adjustment. ``None`` = baseline ``config.correlations``; an integer
+    = the index into ``config.correlation_phases``. Backwards compatible:
+    older manifests that omitted ``phase_index`` re-read with the
+    default ``None``, which matches the baseline-window record shape.
     """
 
     metric_a: str
@@ -422,11 +425,11 @@ class CorrelationAdjustment(_ManifestBase):
 
 
 class CorrelationCompensation(_ManifestBase):
-    """M120: ground-truth record of one trajectory-aware compensation.
+    """Ground-truth record of one trajectory-aware compensation.
 
     Emitted in the manifest's ``correlation_compensations`` list when
     ``config.compensate_correlations=True`` and at least one declared
-    correlation pair was compensated. Distinct from M111's
+    correlation pair was compensated. Distinct from
     ``CorrelationAdjustment`` (which records "your matrix wasn't PD,
     Higham picked a nearby valid one") — this records the structural
     re-targeting the engine performed to make the user's table-wide
@@ -470,13 +473,13 @@ class CorrelationCompensation(_ManifestBase):
     achievable: float
     infeasible: bool
     adjustment: float
-    # 0.6-M11: which window this compensation record applies to.
+    # Which window this compensation record applies to.
     # ``None`` = baseline; integer = index into config.correlation_phases.
     phase_index: Optional[int] = None
 
 
 class CausalEdge(_ManifestBase):
-    """0.6-M5: one driver → target causal-lag edge from ``config.metrics``.
+    """One driver → target causal-lag edge from ``config.metrics``.
 
     Emitted once per metric whose ``causal_lag`` field is not None. The
     pair ``(driver, target)`` is the directed edge; ``lag_periods`` is
@@ -494,14 +497,14 @@ class CausalEdge(_ManifestBase):
 
 
 class CorrelationEntry(_ManifestBase):
-    """0.6-M5: one user-declared correlation pair with its realized value.
+    """One user-declared correlation pair with its realized value.
 
     Emitted once per entry in ``config.correlations`` (the user's
     declared connections list). ``requested`` is the coefficient the
     user wrote in YAML; ``projected`` is the value at the matching cell
     of the matrix the engine actually drove the copula against — i.e.
-    after M120 trajectory-aware compensation (when enabled) and M111
-    Higham nearest-PD projection (when needed). Auto-zero off-diagonals
+    after trajectory-aware compensation (when enabled) and Higham
+    nearest-PD projection (when needed). Auto-zero off-diagonals
     (pairs the user didn't declare) are not recorded.
 
     Distinct from ``CorrelationAdjustment`` (which only fires when
@@ -515,13 +518,13 @@ class CorrelationEntry(_ManifestBase):
     metric_b: str
     requested: float
     projected: float
-    # 0.6-M11: which window this realized-correlation entry applies to.
+    # Which window this realized-correlation entry applies to.
     # ``None`` = baseline; integer = index into config.correlation_phases.
     phase_index: Optional[int] = None
 
 
 class CorrelationPhaseInfo(_ManifestBase):
-    """0.6-M11: one declared phase window summarized for the manifest.
+    """One declared phase window summarized for the manifest.
 
     Emitted in ``ManifestSchema.correlation_phases`` — one entry per
     ``config.correlation_phases`` declaration. Carries the window
@@ -531,7 +534,7 @@ class CorrelationPhaseInfo(_ManifestBase):
     apply to without re-reading the source config.
 
     Empty list when the config did not declare any phases; default
-    ``[]`` keeps pre-M11 manifests parsing unchanged.
+    ``[]`` keeps older manifests without the field parsing unchanged.
     """
 
     phase_index: int
@@ -541,7 +544,7 @@ class CorrelationPhaseInfo(_ManifestBase):
 
 
 class OutlierInjection(_ManifestBase):
-    """0.6-M5: one cell where ``noise.outlier_rate`` fired during generation.
+    """One cell where ``noise.outlier_rate`` fired during generation.
 
     Identifies a cell by ``(entity, period_index, metric)`` — the same
     coordinate space used by ``trajectory_samples`` and ``event_firings``
@@ -572,7 +575,7 @@ class OutlierInjection(_ManifestBase):
 
 
 class SourceEntityMapping(_ManifestBase):
-    """0.6-M13: one (entity, source, dim_table) ground-truth mapping record.
+    """One (entity, source, dim_table) ground-truth mapping record.
 
     Emitted in ``ManifestSchema.source_entity_mappings`` only when
     ``config.multi_source`` is set. One record per canonical entity per
@@ -588,7 +591,7 @@ class SourceEntityMapping(_ManifestBase):
       * ``canonical_entity_id`` — the canonical PK value on
         ``dim_<entity>``. Bridges back to the fact / event tables that
         FK off the canonical PK; those tables are untouched by drift
-        (M13 is dim-only).
+        (multi-source drift is dim-only).
       * ``source_entity_id`` — the per-source PK value on
         ``dim_<entity>_<source>`` in the source's declared
         ``key_scheme``. The literal value an entity-resolution
@@ -610,7 +613,7 @@ class SourceEntityMapping(_ManifestBase):
 
 
 class ParentChildRelation(_ManifestBase):
-    """0.6-M18: one parent-fact / child-fact pairing record.
+    """One parent-fact / child-fact pairing record.
 
     Emitted on the manifest only when at least one ``per_parent_row``
     child table is declared. One record per declared (parent, child)
@@ -639,14 +642,14 @@ class ParentChildRelation(_ManifestBase):
 
 
 class NoiseConfigInfo(_ManifestBase):
-    """0.6-M22 / 0.6-M23: ground-truth record of the noise model.
+    """Ground-truth record of the noise model.
 
     Emitted on the manifest when EITHER
-    ``config.noise.scale_with_trajectory=True`` (M22 heteroscedastic lane)
-    OR ``config.noise.noise_family != "gaussian"`` (M23 heavy-tailed lane).
-    ``None`` otherwise — default-family default-amplitude runs stay
-    byte-equivalent to the historical pre-M22 manifest modulo the schema
-    version string. Carries the declared ``NoiseConfig`` knobs so a
+    ``config.noise.scale_with_trajectory=True`` (the heteroscedastic lane)
+    OR ``config.noise.noise_family != "gaussian"`` (the heavy-tailed lane).
+    ``None`` otherwise — default-family default-amplitude runs produce
+    a manifest byte-identical to the prior lane modulo the schema version
+    string. Carries the declared ``NoiseConfig`` knobs so a
     downstream consumer can fully describe the noise model without
     re-reading the YAML config.
 
@@ -764,7 +767,7 @@ class RegressionPair(_ManifestBase):
 
 
 class VariancePartition(_ManifestBase):
-    """Mission 026: nested-ANOVA variance partition for one metric.
+    """Nested-ANOVA variance partition for one metric.
 
     A three-level decomposition of the realized metric series:
 
@@ -828,7 +831,7 @@ class VariancePartition(_ManifestBase):
 
 
 class GPKernelFit(_ManifestBase):
-    """Mission 026: RBF Gaussian-process fit summary for one trajectory shape.
+    """RBF Gaussian-process fit summary for one trajectory shape.
 
     Emitted with ``scope_type="archetype"`` (one record per declared
     archetype, fitted against the archetype's clean trajectory) plus
@@ -873,7 +876,7 @@ class GPKernelFit(_ManifestBase):
 
 
 class HoldoutInfo(_ManifestBase):
-    """M109: ground-truth record of the temporal holdout split.
+    """Ground-truth record of the temporal holdout split.
 
     Emitted on the manifest only when ``config.holdout.enabled`` is
     True; ``None`` otherwise. Records exactly the values needed for a
@@ -912,20 +915,19 @@ class ManifestSchema(_ManifestBase):
     bridges: list[BridgeInfo] = Field(default_factory=list)
     bridge_associations: list[BridgeAssociationRecord] = []
     quality_injections: list[QualityInjection] = []
-    # M109: filled by ``output.write_tables`` right before the manifest
-    # is serialized when ``config.holdout.enabled`` is True. ``None``
-    # for runs that don't opt into the split — backwards compatible
-    # with M105–M108 manifests on disk (pydantic reads the missing
-    # field as the default).
+    # Filled by ``output.write_tables`` right before the manifest is
+    # serialized when ``config.holdout.enabled`` is True. ``None`` for
+    # runs that don't opt into the split — older manifests on disk
+    # that lacked the field re-read with the default.
     holdout: Optional[HoldoutInfo] = None
-    # M111: filled by ``build_manifest`` from
+    # Filled by ``build_manifest`` from
     # ``config._correlation_adjustments`` when the load-time validator had
     # to Higham-project a non-PD correlation matrix. ``None`` when the
     # user-specified matrix was already PD (the common case) or when no
-    # correlations were configured. Backwards compatible with pre-M111
-    # manifests (default reads as None).
+    # correlations were configured. Older manifests without the field
+    # re-read with the default ``None``.
     correlation_adjustments: Optional[list[CorrelationAdjustment]] = None
-    # M120: filled by ``build_manifest`` from
+    # Filled by ``build_manifest`` from
     # ``config._correlation_compensations`` when
     # ``compensate_correlations=True`` and pre-compensation ran (at least
     # one declared pair). ``None`` for engine-direct runs that skip the
@@ -935,75 +937,76 @@ class ManifestSchema(_ManifestBase):
     # but no in-scope pairs" and currently shouldn't surface — the
     # generator only sets the attr when at least one record was emitted.
     correlation_compensations: Optional[list[CorrelationCompensation]] = None
-    # M121b: per-archetype count of cells that triggered
+    # Per-archetype count of cells that triggered
     # ``_apply_correlations_batch``'s per-row scalar fallback in
     # vectorized mode. ``None`` in serial mode (the path doesn't
     # measure bypass — there's no batched copula to fall back from).
     # An empty dict means vectorized ran with zero bypass cells (the
     # production-shape case); a non-empty dict surfaces "vectorized
-    # isn't faster on this config" investigations directly. Backwards
-    # compatible with pre-M121b manifests via the default.
+    # isn't faster on this config" investigations directly. Older
+    # manifests without the field re-read with the default.
     bypass_fallback_counts: Optional[dict[str, int]] = None
-    # M121b: value of ``plotsim.metrics._VECTORIZED_AUTO_THRESHOLD`` at
+    # Value of ``plotsim.metrics._VECTORIZED_AUTO_THRESHOLD`` at
     # generation time. Recorded so old manifests stay reproducible if
     # the constant changes — a re-run that lands a different
     # ``_resolve_generation_mode`` decision can be detected by
-    # comparing this to the current constant. Always populated;
-    # default ``None`` is reserved for pre-M121b manifests on disk.
+    # comparing this to the current constant. Always populated on
+    # current runs; default ``None`` is reserved for older manifests
+    # on disk that lacked the field.
     vectorized_threshold_used: Optional[int] = None
-    # 0.6-M5: the run's causal-lag DAG, derived from ``config.metrics``.
+    # The run's causal-lag DAG, derived from ``config.metrics``.
     # One ``CausalEdge`` per metric with a non-None ``causal_lag``. Empty
     # list when no metric uses ``causal_lag`` (the bundled-template
-    # default for most domains). Default ``[]`` keeps backwards compat
-    # with pre-0.6-M5 manifests on disk that lacked the field.
+    # default for most domains). Default ``[]`` keeps older manifests on
+    # disk that lacked the field parsing unchanged.
     causal_graph: list[CausalEdge] = []
-    # 0.6-M5: one entry per user-declared correlation in
+    # One entry per user-declared correlation in
     # ``config.correlations``, with the realized (post-compensation,
     # post-Higham) coefficient surfaced as ``projected``. Empty list when
-    # no correlations are configured. Default ``[]`` keeps backwards compat
-    # with pre-0.6-M5 manifests.
+    # no correlations are configured. Default ``[]`` keeps older manifests
+    # without the field parsing unchanged.
     correlations: list[CorrelationEntry] = []
-    # 0.6-M5: per-cell outlier injection log. ``None`` when the detector
+    # Per-cell outlier injection log. ``None`` when the detector
     # was skipped (see ``OutlierInjection`` docstring for skip reasons:
     # ``noise.outlier_rate == 0``, vectorized generation, or cell budget
     # exceeded). ``[]`` when the detector ran and found no firings. A
     # non-empty list records each cell whose noise pipeline drew an
-    # outlier multiplier. Default ``None`` keeps backwards compat with
-    # pre-0.6-M5 manifests.
+    # outlier multiplier. Default ``None`` keeps older manifests without
+    # the field parsing unchanged.
     outlier_injections: Optional[list[OutlierInjection]] = None
-    # 0.6-M8c: per-cohort treatment record. One entry per distinct
+    # Per-cohort treatment record. One entry per distinct
     # ``Entity.treatment_group`` label appearing in the config. Empty
     # list when no entity has a treatment label (the default for
-    # non-A/B-test datasets). Default ``[]`` keeps backwards compat
-    # with pre-1.3 manifests.
+    # non-A/B-test datasets). Default ``[]`` keeps pre-1.3 manifests
+    # parsing unchanged.
     treatment_cohorts: list[TreatmentCohort] = []
-    # 0.6-M11: per-phase window summaries. One entry per declared
+    # Per-phase window summaries. One entry per declared
     # ``config.correlation_phases`` window, carrying bounds + the
     # configured pair count. Empty list when the config has no phases
     # (single-Cholesky path). Each ``phase_index`` cross-references the
     # optional ``phase_index`` field on ``CorrelationAdjustment``,
     # ``CorrelationCompensation``, and ``CorrelationEntry``. Default
-    # ``[]`` keeps pre-M11 manifests parsing unchanged.
+    # ``[]`` keeps older manifests without the field parsing unchanged.
     correlation_phases: list[CorrelationPhaseInfo] = []
-    # 0.6-M13: per-(entity, source, dim_table) ground-truth mappings
-    # produced by the multi-source / overlap dim emission pass. Empty
-    # list when the config has no ``multi_source`` block (the default
-    # lane — keeps pre-M13 manifests byte-equivalent modulo the schema
-    # version bump and the empty list).
+    # Per-(entity, source, dim_table) ground-truth mappings produced
+    # by the multi-source / overlap dim emission pass. Empty list when
+    # the config has no ``multi_source`` block (the default lane —
+    # produces a manifest byte-identical to the prior lane modulo the
+    # schema version bump and the empty list).
     source_entity_mappings: list[SourceEntityMapping] = []
-    # 0.6-M18: one record per declared (parent, child) edge for
+    # One record per declared (parent, child) edge for
     # per_parent_row child tables. Empty list when the config has no
-    # per_parent_row tables (the default lane — keeps pre-M18
-    # manifests byte-equivalent modulo the schema version bump and
-    # the empty list).
+    # per_parent_row tables (the default lane — produces a manifest
+    # byte-identical to the prior lane modulo the schema version
+    # bump and the empty list).
     parent_child_relations: list[ParentChildRelation] = []
-    # 0.6-M22: noise-model record. ``None`` for the historical lane
-    # (``noise.scale_with_trajectory=False``) so default-off runs stay
-    # byte-equivalent to pre-M22 modulo the schema version bump.
-    # Populated only when the heteroscedastic-noise feature is enabled,
-    # so a downstream consumer can distinguish a run that opted into
-    # position-scaled gaussian noise from one that didn't without
-    # re-reading the config.
+    # Noise-model record. ``None`` for the default lane
+    # (``noise.scale_with_trajectory=False``) so default-off runs produce
+    # a manifest byte-identical to the prior lane modulo the schema
+    # version bump. Populated only when the heteroscedastic-noise
+    # feature is enabled, so a downstream consumer can distinguish a
+    # run that opted into position-scaled gaussian noise from one that
+    # didn't without re-reading the config.
     noise_config: Optional[NoiseConfigInfo] = None
     # Schema 1.10: seasonal-decomposition snapshot. Always emitted —
     # configs without ``seasonal_effects`` get an empty list + empty
@@ -1034,23 +1037,23 @@ class ManifestSchema(_ManifestBase):
     # OLS (rare; a single-entity archetype with cold-start NaN can
     # produce ``n_observations < 2``).
     regression_pairs_by_archetype: dict[str, list[RegressionPair]] = {}
-    # Mission 026: nested-ANOVA variance partitions with archetype as
-    # the between-group axis. One record per metric. Empty list when
+    # Nested-ANOVA variance partitions with archetype as the
+    # between-group axis. One record per metric. Empty list when
     # ``entity_metrics`` was not threaded or the config declares no
     # metrics — matches the empty-section contract on no-metric runs.
     variance_partitions: list[VariancePartition] = []
-    # Mission 026: nested-ANOVA variance partitions with curve segment
-    # as the between-group axis, computed per archetype (never pooled
-    # across archetypes). One record per ``(metric, archetype)`` pair
-    # whose entities contributed at least one finite observation.
-    # Empty list under the same conditions as ``variance_partitions``.
+    # Nested-ANOVA variance partitions with curve segment as the
+    # between-group axis, computed per archetype (never pooled across
+    # archetypes). One record per ``(metric, archetype)`` pair whose
+    # entities contributed at least one finite observation. Empty list
+    # under the same conditions as ``variance_partitions``.
     variance_partitions_by_segment: list[VariancePartition] = []
-    # Mission 026: per-archetype (and per-entity for entities with
-    # ``overrides``) RBF GP kernel fits over the trajectory shape.
-    # Empty list when ``config.metrics`` is empty (the section
-    # piggybacks on metric presence so no-metric configs stay
-    # byte-equivalent to the pre-026 lane modulo the schema version
-    # string and the new empty containers).
+    # Per-archetype (and per-entity for entities with ``overrides``)
+    # RBF GP kernel fits over the trajectory shape. Empty list when
+    # ``config.metrics`` is empty (the section piggybacks on metric
+    # presence so no-metric configs produce a manifest byte-identical
+    # to the prior lane modulo the schema version string and the new
+    # empty containers).
     gp_kernel_fits: list[GPKernelFit] = []
 
 
@@ -1170,7 +1173,7 @@ def _firings_for_event_table(
     # Parent dim row order is config.entities order (per
     # tables.build_fact_tables's contract: per_entity dims are 1:1 with
     # config.entities).
-    # M106: SCD-expanded per_entity dims hold N × versions rows but the
+    # SCD-expanded per_entity dims hold N × versions rows but the
     # entity business key is repeated across versions. Dedupe to one row
     # per PK (first-version-wins) so the bridge is config.entities-aligned
     # again — ``expand_scd_dims`` iterates entities in config order, so
@@ -1223,11 +1226,12 @@ def _is_event_table(name: str, config: PlotsimConfig) -> bool:
 
 
 def _treatment_assignment_for(entity: Any) -> Optional[TreatmentAssignment]:
-    """0.6-M8c: return a per-entity ``TreatmentAssignment`` or ``None``.
+    """Return a per-entity ``TreatmentAssignment`` or ``None``.
 
     Emits ``None`` for entities with NO treatment fields set (the
-    default lane — keeps the M8c manifest field invisible to non-A/B
-    test datasets). Emits a populated record otherwise — even for
+    default lane — keeps the treatment manifest field invisible to
+    non-A/B test datasets). Emits a populated record otherwise — even
+    for
     control-arm entities (``treatment_lift_log_odds=None`` but
     ``treatment_group="control"``), so the manifest carries ground
     truth for both arms of the experiment.
@@ -1248,7 +1252,7 @@ def _treatment_assignment_for(entity: Any) -> Optional[TreatmentAssignment]:
 
 
 def _build_treatment_cohorts(entities: list) -> list[TreatmentCohort]:
-    """0.6-M8c: aggregate per-entity treatment fields into per-cohort records.
+    """Aggregate per-entity treatment fields into per-cohort records.
 
     One ``TreatmentCohort`` per distinct ``treatment_group`` label.
     Entities without a label (the no-op default OR an entity with lift
@@ -1290,12 +1294,12 @@ def _build_treatment_cohorts(entities: list) -> list[TreatmentCohort]:
 
         starts = Counter(m.treatment_start_period for m in members)
         modal_start = starts.most_common(1)[0][0]
-        # M24: modal target_metric across the cohort. ``None`` when no
-        # member declares one (the pre-M24 default — trajectory-wide
-        # lift). Counted across non-None values only; if every member
-        # has ``treatment_target_metric=None`` the cohort reports
-        # ``None`` (trajectory-wide), matching the pre-M24 manifest
-        # shape for that cohort.
+        # Modal target_metric across the cohort. ``None`` when no
+        # member declares one (the trajectory-wide-lift default).
+        # Counted across non-None values only; if every member has
+        # ``treatment_target_metric=None`` the cohort reports ``None``
+        # (trajectory-wide), matching the manifest shape for a cohort
+        # whose entities all leave ``target_metric`` unset.
         targets = Counter(
             m.treatment_target_metric for m in members if m.treatment_target_metric is not None
         )
@@ -1538,8 +1542,8 @@ def _entity_segment_membership(
     """
     # Local imports: ``plotsim.trajectory`` already imports from
     # ``plotsim.config``, so importing it at module top wouldn't cycle —
-    # but keeping the imports local matches the pattern M25 used for
-    # ``_build_seasonal_factors``.
+    # but keeping the imports local matches the pattern
+    # ``_build_seasonal_factors`` uses.
     from plotsim.trajectory import _resolve_shift, _segment_boundaries
 
     arch_by_name = {a.name: a for a in config.archetypes}
@@ -1917,14 +1921,14 @@ def build_manifest(
     when supplied; useful for tests that want a smaller sample without
     rewriting the YAML. Default ``None`` reads the config.
 
-    M106: ``scd_state`` (the ``GenerationState.scd`` field) carries the
+    ``scd_state`` (the ``GenerationState.scd`` field) carries the
     per-entity SCD version lists ``tables.expand_scd_dims`` produced.
     When supplied, every band crossing (transition between versions) is
     recorded as an ``SCDEvent`` in the manifest. ``None`` (or an empty
-    state) leaves ``manifest.scd_events`` as ``[]`` — backwards
-    compatible with M105 callers that haven't been updated yet.
+    state) leaves ``manifest.scd_events`` as ``[]`` — callers that
+    don't supply ``scd_state`` get the empty-section default.
 
-    M107: ``bridge_state`` (the ``GenerationState.bridges`` field)
+    ``bridge_state`` (the ``GenerationState.bridges`` field)
     carries the per-bridge association lists ``tables.build_bridge_tables``
     produced. When supplied, each first-dim entity's association set on
     each bridge becomes one ``BridgeAssociationRecord``. ``None`` leaves
@@ -1943,7 +1947,7 @@ def build_manifest(
     """
     rate = sample_rate if sample_rate is not None else config.manifest.trajectory_sample_rate
 
-    # 0.6-M8a: derive n_periods from the trajectories dict (every trajectory
+    # Derive n_periods from the trajectories dict (every trajectory
     # in the dict has the same length — this is enforced upstream in
     # ``build_fact_tables`` against ``len(dim_date)``). Empty-config edge
     # case (no entities) cannot reach this branch because the manifest is
@@ -2055,17 +2059,17 @@ def build_manifest(
             )
         )
 
-    # M111: read the load-time projection record off the config's private
+    # Read the load-time projection record off the config's private
     # attribute. ``None`` for runs whose user-specified matrix was already
     # PD (validator never set it); a non-empty list for runs where Higham
     # had to adjust at least one pair. The PrivateAttr design keeps the
     # adjustment record out of ``model_dump`` / ``config_sha256`` so
     # YAML round-trips and the config fingerprint stay clean.
     #
-    # 0.6-M11: baseline records carry ``phase_index=None``; per-phase
-    # records (read from ``_phase_correlation_adjustments``) carry the
-    # phase index. The two streams are concatenated into one flat list
-    # on the manifest with ``phase_index`` distinguishing them.
+    # Baseline records carry ``phase_index=None``; per-phase records
+    # (read from ``_phase_correlation_adjustments``) carry the phase
+    # index. The two streams are concatenated into one flat list on
+    # the manifest with ``phase_index`` distinguishing them.
     raw_adjustments = getattr(config, "_correlation_adjustments", None)
     raw_phase_adjustments = getattr(config, "_phase_correlation_adjustments", None) or {}
     adjustments_combined: list[CorrelationAdjustment] = []
@@ -2080,11 +2084,11 @@ def build_manifest(
         adjustments_combined if adjustments_combined else None
     )
 
-    # M120: read trajectory-aware compensation records the same way M111
-    # reads its Higham adjustments. The two flows are independent — a run
-    # can emit one, both, or neither.
+    # Read trajectory-aware compensation records the same way the
+    # adjustments path reads its Higham adjustments. The two flows are
+    # independent — a run can emit one, both, or neither.
     #
-    # 0.6-M11: same baseline + per-phase merge pattern as the adjustments.
+    # Same baseline + per-phase merge pattern as the adjustments.
     raw_compensations = getattr(config, "_correlation_compensations", None)
     raw_phase_compensations = getattr(config, "_phase_correlation_compensations", None) or {}
     compensations_combined: list[CorrelationCompensation] = []
@@ -2099,7 +2103,7 @@ def build_manifest(
         compensations_combined if compensations_combined else None
     )
 
-    # M121b: pull the bypass-fallback counts off the config's private
+    # Pull the bypass-fallback counts off the config's private
     # attr (set by ``generate_tables_with_state`` after the dispatcher
     # runs). ``None`` for serial-mode runs (the field encodes "never
     # measured"); empty dict for vectorized runs with no bypass cells
@@ -2107,7 +2111,7 @@ def build_manifest(
     # configs forced the per-row scalar fallback.
     bypass_fallback_counts = getattr(config, "_bypass_fallback_counts", None)
 
-    # M121b: record the auto-threshold constant at generation time so
+    # Record the auto-threshold constant at generation time so
     # old manifests stay reproducible if the constant changes in a
     # later release. Read from ``plotsim.metrics`` rather than caching
     # at config-load time — this keeps the manifest builder pure
@@ -2116,7 +2120,7 @@ def build_manifest(
 
     vectorized_threshold_used = int(_VECTORIZED_AUTO_THRESHOLD)
 
-    # 0.6-M5: causal-lag DAG. One edge per metric with non-None
+    # Causal-lag DAG. One edge per metric with non-None
     # ``causal_lag`` — sorted by (driver, target) for byte-deterministic
     # output across runs whose metric declaration order differs.
     causal_graph: list[CausalEdge] = sorted(
@@ -2133,7 +2137,7 @@ def build_manifest(
         key=lambda e: (e.driver, e.target),
     )
 
-    # 0.6-M5: realized correlation values. One entry per user-declared
+    # Realized correlation values. One entry per user-declared
     # connection in ``config.correlations``, with the projected
     # coefficient pulled from the matrix tables.py stashed at the
     # Cholesky-build site. Sorted by (metric_a, metric_b) for stable
@@ -2141,11 +2145,11 @@ def build_manifest(
     # never ran) — empty list rather than None to mirror ``causal_graph``'s
     # contract: empty means "ran, nothing to record" / no special signal.
     #
-    # 0.6-M11: extended to also emit one entry per pair per declared
-    # phase, with ``phase_index`` set. Baseline entries keep
-    # ``phase_index=None`` and sort first; per-phase entries follow,
-    # sorted by ``(phase_index, metric_a, metric_b)`` for stable
-    # output across runs whose phase declaration order differs.
+    # One entry per pair per declared phase carries ``phase_index`` set.
+    # Baseline entries keep ``phase_index=None`` and sort first;
+    # per-phase entries follow, sorted by
+    # ``(phase_index, metric_a, metric_b)`` for stable output across
+    # runs whose phase declaration order differs.
     correlations: list[CorrelationEntry] = []
     projected_mat = getattr(config, "_projected_correlation_matrix", None)
     metric_order = getattr(config, "_metric_correlation_order", None)
@@ -2173,7 +2177,7 @@ def build_manifest(
         baseline_entries.sort(key=lambda e: (e.metric_a, e.metric_b))
         correlations.extend(baseline_entries)
 
-        # 0.6-M11: per-phase realized correlations. Same metric order as
+        # Per-phase realized correlations. Same metric order as
         # the baseline (the orchestrator builds every phase against the
         # baseline-toposorted metric list), so ``index_by_name`` is reused.
         phase_projected = getattr(config, "_phase_projected_correlation_matrices", None) or {}
@@ -2198,7 +2202,7 @@ def build_manifest(
             phase_entries.sort(key=lambda e: (e.metric_a, e.metric_b))
             correlations.extend(phase_entries)
 
-    # 0.6-M11: phase window summary. One ``CorrelationPhaseInfo`` per
+    # Phase window summary. One ``CorrelationPhaseInfo`` per
     # declared phase, in declaration order. Empty list when the config
     # has no phases; populates for any non-empty ``correlation_phases``.
     correlation_phases_info: list[CorrelationPhaseInfo] = [
@@ -2211,7 +2215,7 @@ def build_manifest(
         for idx, ph in enumerate(config.correlation_phases)
     ]
 
-    # 0.6-M13: pull the per-source mapping records off the config's private
+    # Pull the per-source mapping records off the config's private
     # attr (set by ``dimensions._emit_per_source_dims`` during the dim-build
     # pass). ``None`` for runs without ``multi_source`` → empty manifest
     # list. The records carry entity / source / dim_table / canonical_entity_id
@@ -2222,7 +2226,7 @@ def build_manifest(
         SourceEntityMapping(**rec) for rec in raw_source_mappings
     ]
 
-    # 0.6-M18: per_parent_row / parent edges. One record per declared
+    # Per_parent_row / parent edges. One record per declared
     # (parent, child) pairing; row counts read off the realized tables
     # dict so the manifest carries actual generation output (not just
     # config metadata). Empty list when no per_parent_row table is
@@ -2248,7 +2252,7 @@ def build_manifest(
             )
         )
 
-    # 0.6-M5: outlier injection log. ``detect_outlier_injections`` returns
+    # Outlier injection log. ``detect_outlier_injections`` returns
     # ``None`` for the three skip cases (no outlier_rate configured,
     # vectorized mode, cell budget exceeded) and a list otherwise. The
     # import is local so the manifest builder stays cheap to call when
@@ -2262,8 +2266,8 @@ def build_manifest(
     # is engaged OR a non-default noise family is configured OR any
     # metric declares a ``noise_override``. Default-family default-
     # amplitude configs with no per-metric override leave
-    # ``noise_config=None`` so the manifest stays byte-equivalent to
-    # the historical baseline modulo the schema version bump.
+    # ``noise_config=None`` so the manifest stays byte-identical to
+    # the default lane modulo the schema version bump.
     noise_config_info: Optional[NoiseConfigInfo] = None
     per_metric_overrides: Optional[dict[str, NoiseConfigInfo]] = None
     overrides_raw = {
@@ -2321,7 +2325,7 @@ def build_manifest(
         regression_pairs_global = []
         regression_pairs_by_archetype = {}
 
-    # Mission 026: nested-ANOVA variance partitions (archetype-level and
+    # Nested-ANOVA variance partitions (archetype-level and
     # segment-within-archetype) plus per-archetype / per-override-entity
     # GP kernel fits. All three sections piggyback on the same call-site
     # contract: variance partitions need ``entity_metrics``; GP fits

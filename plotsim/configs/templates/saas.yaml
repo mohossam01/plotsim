@@ -17,10 +17,10 @@ noise:
   gaussian_sigma: 0.04
   outlier_rate: 0.005
   mcar_rate: 0.0
-  scale_with_trajectory: true   # 0.6-M22 heteroscedastic noise
+  scale_with_trajectory: true   # heteroscedastic noise
 
 output:
-  denormalized: true   # 0.6-M14a wide-table companion alongside normalized output
+  denormalized: true   # wide-table companion alongside normalized output
 
 window:
   start: 2023-01

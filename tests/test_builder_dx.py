@@ -1,4 +1,4 @@
-"""Mission 124 — Builder DX paper-cut regression tests.
+"""Builder DX paper-cut regression tests.
 
 One test per acceptance-criterion bullet:
 
@@ -120,9 +120,9 @@ def test_create_seed_must_be_non_negative():
 
 
 def test_explicit_dims_without_dim_date_does_not_raise():
-    """Pre-M124: declaring any dim without dim_date raised KeyError.
+    """Declaring any dim without dim_date completes without raising.
 
-    Now the interpreter auto-prepends dim_date. The resulting config has
+    The interpreter auto-prepends dim_date. The resulting config has
     dim_date as a real Table, indexable from the engine layer.
     """
     cfg = create(
@@ -198,8 +198,9 @@ def test_explicit_dim_date_is_not_clobbered():
 
 
 def test_bridge_referencing_auto_unit_dim_validates_end_to_end():
-    """Pre-M124: PlotsimConfig rejected the bridge because dim_company
-    wasn't in tables. Now the interpreter auto-prepends it.
+    """The bridge validates end-to-end when it references the auto-generated dim_{unit}.
+
+    Regression guard: an earlier interpreter path left dim_{unit} out of tables and PlotsimConfig rejected the bridge reference.
     """
     cfg = create(
         **_two_segment_kwargs(
@@ -269,8 +270,9 @@ def test_bridge_no_unit_reference_skips_auto_unit_dim():
 
 
 def test_proportional_event_count_driver_does_not_raise():
-    """Pre-M124: pd.to_numeric on a count column returns Int64; np.isnan
-    on int64 raises TypeError. Now the event builder coerces to float64.
+    """Proportional events with a count-typed driver coerce to float64 cleanly.
+
+    Regression guard: an earlier path left the column as Int64, which np.isnan rejected with TypeError.
     """
     cfg = create(
         about="count-driver test",

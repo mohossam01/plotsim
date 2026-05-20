@@ -2,7 +2,7 @@
 
 The ``PlotsimConfig.locale`` field, ``_make_faker`` accepting a
 locale argument, and the builder's ``UserInput.locale`` passthrough
-have shipped since FIX-05/SF-3 and M124 — those layers already have
+are already covered at the unit level — those layers have
 unit-level coverage (``test_config.py`` round-trips, ``test_dimensions.py``
 proves a renamed locale produces locale-appropriate names on a dim
 column called directly).
@@ -97,7 +97,7 @@ def test_locale_on_dim_faker_column():
 
 
 def test_locale_on_fact_faker_column():
-    """0.6-M19: regression test for ``tables.py:_build_facts``'s
+    """Regression test for ``tables.py:_build_facts``'s
     ``_make_faker(rng, config.locale)`` call site. A per_entity_per_period
     fact with a ``faker.name`` column must emit French names when
     ``locale="fr_FR"``.
@@ -125,7 +125,7 @@ def test_locale_on_fact_faker_column():
 
 
 def test_locale_on_event_faker_column():
-    """0.6-M19: regression test for ``tables.py:_build_events``'s
+    """Regression test for ``tables.py:_build_events``'s
     ``_make_faker(rng, config.locale)`` call site. A proportional
     event with a ``faker.sentence`` column must emit French sentences
     when ``locale="fr_FR"``.

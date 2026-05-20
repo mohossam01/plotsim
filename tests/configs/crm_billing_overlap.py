@@ -7,7 +7,7 @@ surface fits your workflow:
 * ``crm_billing_overlap.yaml`` for config-as-data fixtures checked into git
 * this file for code-shaped configs that compose with regular Python
 
-Showcase template for the multi-source / overlap mode (0.6-M13):
+Showcase template for the multi-source overlap layout:
 
   * Two upstream systems describe the same 20 customer accounts:
 

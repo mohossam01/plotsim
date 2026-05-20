@@ -15,7 +15,7 @@ seed: 1729
 noise: perfectly_clean       # demo: also accepts `slightly_messy`, `realistic`, `dirty`
 # locale: en_US              # str or list — threaded to faker.* columns
 
-# 0.6-M15: opt-in denormalization (M14a). With ``denormalized: true``,
+# Opt-in denormalization. With ``denormalized: true``,
 # each fact is left-joined with its FK'd dims and a paired
 # ``<fct>_wide.csv`` is emitted alongside the normalized output. Lets
 # students practice 1NF–3NF decomposition (DE L4) against a realistic
@@ -267,7 +267,7 @@ events:
     trigger: proportional
     driver: engagement
     scale: 5
-    # 0.6-M15: log-file writer (M14b) demonstrated on the login event
+    # Log-file companion writer demonstrated on the login event
     # stream. Each row is rendered into a structured log line; the
     # ``.log`` file is emitted alongside the CSV / Parquet output. The
     # format is a syslog-flavoured template — students parse it with
@@ -295,11 +295,11 @@ events:
       - {name: churn_flag,    type: flag}
 
 
-# 0.6-M15: data-quality issues for Data Quality Testing (DE L25) and
+# Data-quality issues for Data Quality Testing (DE L25) and
 # Data Cleaning (DE L15). Manifest records every injection so students
 # can score detectors against ground truth. Issue placement is on
 # event tables here (not facts) because the streaming-parquet writer
-# (M121b) operates per fact-table row group and tests assert in-memory
+# operates per fact-table row group and tests assert in-memory
 # / on-disk fact frames equal cell-for-cell — quality injections
 # applied during write would surface that as a regression. Events
 # go through the standard single-shot writer where in-memory and

@@ -1,6 +1,6 @@
 """Tests for notebooks/_helpers.py — shared introspection helpers.
 
-Coverage matches the M113 Phase 1 mission spec:
+Coverage spans the helper surface:
 
     - load_fixed_point() returns saas config + seed 42
     - manual_rng_replay produces deterministic draws for the documented

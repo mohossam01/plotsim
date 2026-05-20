@@ -45,7 +45,7 @@ from .recipes import (
 
 
 # Per-family params spec for the explicit-distribution path on
-# ``MetricInput`` (mission 0.6-M6). Keep in sync with
+# ``MetricInput`` for the explicit-distribution path. Keep in sync with
 # ``plotsim._distribution_registry`` — adding a family there means
 # adding its required/optional keys here so the builder layer can
 # validate the params dict before it reaches the engine.
@@ -98,12 +98,12 @@ class MetricInput(BaseModel):
     range: Optional[tuple[float, float]] = None
     follows: Optional[str] = None
     delay: Optional[int] = None
-    # M119: per-metric seasonal sensitivity. Default ``1.0`` (follow the
+    # Per-metric seasonal sensitivity. Default ``1.0`` (follow the
     # global ``seasonality`` strength at face value). ``-0.5`` halves and
     # inverts; ``0.0`` makes the metric immune. Translated unchanged onto
     # ``Metric.seasonal_sensitivity`` by the interpreter.
     seasonal_sensitivity: float = 1.0
-    # 0.6-M6: explicit per-metric distribution choice. When set, bypasses
+    # Explicit per-metric distribution choice. When set, bypasses
     # the interpreter's auto-pick (type/range → distribution) entirely.
     # ``Distribution`` is a Literal of the six implemented families, so
     # pydantic surfaces the valid name list on a typo. ``distribution_params``
@@ -112,7 +112,7 @@ class MetricInput(BaseModel):
     # the params it can use.
     distribution: Optional[Distribution] = None
     distribution_params: Optional[dict[str, float]] = None
-    # 0.6-M9b: opt-in adstock-style decay on the causal lag. Setting
+    # Opt-in adstock-style decay on the causal lag. Setting
     # ``decay_window`` (>= 1) flips ``CausalLag.decay`` to True; the
     # presence of the field IS the opt-in (no separate boolean — keeps
     # the builder surface flat). ``decay_kernel`` defaults to
@@ -165,7 +165,7 @@ class MetricInput(BaseModel):
 
     @model_validator(mode="after")
     def _distribution_params_match_family(self) -> "MetricInput":
-        """0.6-M6: validate ``distribution_params`` against the chosen family.
+        """Validate ``distribution_params`` against the chosen family.
 
         - ``distribution_params`` set without ``distribution`` is rejected
           (orphan params have no family to belong to).
@@ -217,7 +217,7 @@ class MetricInput(BaseModel):
 
     @model_validator(mode="after")
     def _decay_requires_follows(self) -> "MetricInput":
-        """0.6-M9b: ``decay_window`` requires ``follows`` / ``delay``.
+        """``decay_window`` requires ``follows`` / ``delay``.
 
         Decay spreads the driver's effect over a window of past periods,
         which is only meaningful when there's a base lag to spread. Set
@@ -232,11 +232,11 @@ class MetricInput(BaseModel):
         return self
 
 
-# ── Segment arrival distributions (0.6-M8b) ─────────────────────────────────
+# ── Segment arrival distributions ─────────────────────────────────
 #
 # Builder-internal models. These describe how the interpreter spreads a
 # segment's `count` entities across the time window via per-entity
-# `Entity.start_period` draws (the M8a cold-start surface). They live
+# `Entity.start_period` draws (the cold-start surface). They live
 # here, not in ``plotsim.config``, because:
 #
 #   * ``SegmentInput`` itself is builder-only — engine-direct YAML users
@@ -374,15 +374,15 @@ ArrivalDistribution = Annotated[
 ]
 
 
-# ── Segment treatment / control config (0.6-M8c) ────────────────────────────
+# ── Segment treatment / control config ────────────────────────────
 
 
 class TreatmentConfig(BaseModel):
-    """0.6-M8c: per-segment A/B test split.
+    """Per-segment A/B test split.
 
     Builder-internal; the interpreter consumes this to assign per-entity
     ``treatment_group`` / ``treatment_lift_log_odds`` / ``treatment_start_period``
-    on the expanded ``Entity`` objects (the M8c engine surface).
+    on the expanded ``Entity`` objects (the engine's treatment surface).
 
     Fields:
 
@@ -405,8 +405,8 @@ class TreatmentConfig(BaseModel):
         the lift only affects that metric's effective-position
         evaluation; every other metric is byte-identical to its
         control-arm draw. ``None`` (default) = trajectory-wide
-        application (every metric sees the lift, the pre-M24
-        behaviour). The interpreter copies this value onto every
+        application (every metric sees the lift, the default
+        behaviour when ``target_metric`` is unset). The interpreter copies this value onto every
         expanded entity in the segment (treatment AND control arms)
         for ground-truth symmetry; control entities have no lift to
         gate, so the field is harmless there.
@@ -414,8 +414,8 @@ class TreatmentConfig(BaseModel):
     RNG isolation: the interpreter draws treatment assignments from a
     distinct ``np.random.default_rng(seed ^ TREATMENT_SALT)`` stream,
     so adding / changing the segment's ``arrival`` distribution does
-    not shift which entities land in the treatment arm. M8b's
-    arrival_rng and M8c's treatment_rng are seed-coupled but
+    not shift which entities land in the treatment arm. The
+    arrival RNG and treatment RNG are seed-coupled but
     draw-independent.
     """
 
@@ -457,7 +457,7 @@ class SegmentInput(BaseModel):
     def _attributes_are_str_or_str_list(cls, v: dict[str, Any]) -> dict[str, Any]:
         """Each attribute value must be a string or a list of strings.
 
-        M122: ``attributes`` doubles as the source for ``pool.{attr}``
+        Power-user note: ``attributes`` doubles as the source for ``pool.{attr}``
         column types — every value must be coerce-able to a list of
         strings (scalars wrap into a single-element list at the
         interpreter step). Numeric attribute values are stringified
@@ -484,7 +484,7 @@ class SegmentInput(BaseModel):
                 )
         return v
 
-    # M119: per-segment seasonal sensitivity. Default ``1.0`` (follow
+    # Per-segment seasonal sensitivity. Default ``1.0`` (follow
     # the global ``seasonality`` strength at face value). The interpreter
     # copies this value onto every expanded ``Entity.seasonal_sensitivity``
     # within the segment, so two segments with the same archetype but
@@ -492,15 +492,15 @@ class SegmentInput(BaseModel):
     # sharing the underlying trajectory shape.
     seasonal_sensitivity: float = 1.0
 
-    # 0.6-M8b: optional cohort-mix-evolution shape. ``None`` (default)
+    # Optional cohort-mix-evolution shape. ``None`` (default)
     # means every entity in the segment starts at period 0 — preserves
-    # pre-M8b output byte-for-byte for existing templates. When set, the
+    # byte-identical default-cohort-mix output for existing templates. When set, the
     # interpreter draws per-entity ``Entity.start_period`` values from
     # the chosen distribution using a seed-derived RNG; the segment-level
     # field never reaches the engine config, only the per-entity values
-    # do (via the M8a ``Entity.start_period`` surface).
+    # do (via the ``Entity.start_period`` surface).
     arrival: Optional[ArrivalDistribution] = None
-    # 0.6-M8c: optional A/B test split. ``None`` (default) means no
+    # Optional A/B test split. ``None`` (default) means no
     # treatment / control assignment for this segment. When set, the
     # interpreter draws a deterministic per-entity treatment assignment
     # (using the salted treatment_rng — independent of arrival_rng so
@@ -529,7 +529,7 @@ class SegmentInput(BaseModel):
 
     @model_validator(mode="after")
     def _arrival_explicit_length_matches_count(self) -> "SegmentInput":
-        """0.6-M8b: ``ExplicitArrival.start_periods`` length must match
+        """``ExplicitArrival.start_periods`` length must match
         the segment's ``count``. The check sits on ``SegmentInput`` (not
         on ``ExplicitArrival``) because count is a sibling field — the
         sub-model can't see it during its own validation.
@@ -725,7 +725,7 @@ class ColumnInput(BaseModel):
     template: Optional[str] = None
     lexicons: Optional[dict[str, dict[str, dict[str, list[str]]]]] = None
     bands: Optional[list[str]] = None
-    # 0.6-M14c: nested column type fields. Used when ``type`` is
+    # Nested column type fields. Used when ``type`` is
     # ``"struct"`` (requires ``nested_schema``) or ``"array"`` (requires
     # ``array_element_type``; ``array_length`` defaults to 3 when
     # omitted). Mirrors ``Column.nested_schema`` / ``array_element_type``
@@ -734,7 +734,7 @@ class ColumnInput(BaseModel):
     nested_schema: Optional[dict[str, str]] = None
     array_element_type: Optional[str] = None
     array_length: Optional[int] = Field(default=None, ge=1, le=100)
-    # 0.6-M19 Fix 2: per-row uniform draw between numeric bounds.
+    # Per-row uniform draw between numeric bounds.
     # Required when ``type: range``; rejected on every other type by
     # the interpreter so the field is structurally tied to ``range``.
     # Two-element ``[min, max]``; both ints → integer draw, anything
@@ -756,7 +756,7 @@ class DimInput(BaseModel):
     columns: list[ColumnInput] = Field(min_length=1)
     per: Optional[Literal["period", "unit"]] = None
     reference: bool = False
-    # M115: sub-entity dims (e.g. dim_user). count × segment.count rows.
+    # Sub-entity dims (e.g. dim_user). count × segment.count rows.
     count: int = Field(default=1, ge=1)
 
     @model_validator(mode="after")
@@ -774,19 +774,19 @@ class FactInput(BaseModel):
     name: str = Field(min_length=1)
     columns: list[ColumnInput] = Field(min_length=1)
     metrics: list[str] = Field(default_factory=list)
-    # 0.6-M9c: opt-in fact-side CDC. Routes to engine ``Table.cdc``;
+    # Opt-in fact-side CDC. Routes to engine ``Table.cdc``;
     # adds ``_inserted_at`` / ``_updated_at`` / ``_op`` audit columns
-    # to the fact at generation time. Default False preserves pre-M9c
-    # output byte-for-byte.
+    # to the fact at generation time. Default False emits the fact
+    # without audit columns.
     cdc: bool = False
-    # 0.6-M18: variable-grain fact (parent of a per_parent_row child).
+    # Variable-grain fact (parent of a per_parent_row child).
     # Row count is trajectory-driven via a driver metric × scale,
     # same mechanic as event tables. When both fields are set, the
     # interpreter translates to grain='variable' with
     # row_count_source='proportional:<driver>:scale:<scale>'.
     row_count_driver: Optional[str] = None
     row_count_scale: Optional[float] = Field(default=None, gt=0.0)
-    # 0.6-M18: per_parent_row child of another fact. ``parent_table``
+    # Per_parent_row child of another fact. ``parent_table``
     # names the parent fact; ``children_per_row`` is the inclusive
     # ``(min, max)`` fan-out range. When both fields are set, the
     # interpreter translates to grain='per_parent_row'. Mutually
@@ -851,13 +851,13 @@ class EventInput(BaseModel):
         ge=1,
         validation_alias=AliasChoices("for_periods", "for"),
     )
-    # 0.6-M14b: opt-in log-file companion writer. ``log_format`` is a
+    # Opt-in log-file companion writer. ``log_format`` is a
     # Python ``str.format`` template whose placeholders must match
     # column names on this event table (e.g.
     # ``"{event_ts} [INFO] {company_id} login {event_id}"``).
     # ``log_filename`` is the on-disk name; defaults to
-    # ``<event_name>.log`` when omitted. Both default ``None`` so
-    # pre-M14b builder output is byte-identical.
+    # ``<event_name>.log`` when omitted. Both default ``None`` so the
+    # builder emits no log file unless opted in.
     log_format: Optional[str] = Field(default=None, min_length=1)
     log_filename: Optional[str] = Field(default=None, min_length=1)
 
@@ -886,7 +886,7 @@ class EventInput(BaseModel):
         return self
 
 
-# ── Seasonality (M119) ─────────────────────────────────────────────────────
+# ── Seasonality ─────────────────────────────────────────────────────
 
 
 class SeasonalEffectInput(BaseModel):
@@ -914,7 +914,7 @@ class SeasonalEffectInput(BaseModel):
         return v
 
 
-# ── Quality / Holdout / EntityFeatures / Bridges (M122) ────────────────────
+# ── Quality / Holdout / EntityFeatures / Bridges ────────────────────
 
 
 class QualityIssueInput(BaseModel):
@@ -952,7 +952,7 @@ class QualityIssueInput(BaseModel):
     rate: float = Field(ge=0.0, le=1.0)
     column: Optional[str] = None
     seed_offset: int = Field(default=0, ge=0)
-    # 0.6-M9a: volume_anomaly extras. ``mode`` picks spike vs drop;
+    # Volume_anomaly extras. ``mode`` picks spike vs drop;
     # exactly one of ``period`` / ``periods`` names the 0-based period
     # index/indices. All three are required only for volume_anomaly
     # and rejected on any other issue.
@@ -1163,19 +1163,19 @@ class NoiseInput(BaseModel):
     gaussian_sigma: float = Field(default=0.0, ge=0.0, le=5.0)
     outlier_rate: float = Field(default=0.0, ge=0.0, le=1.0)
     mcar_rate: float = Field(default=0.0, ge=0.0, le=1.0)
-    # 0.6-M22: mirrors ``NoiseConfig.scale_with_trajectory``. When True,
+    # Mirrors ``NoiseConfig.scale_with_trajectory``. When True,
     # the gaussian standard deviation scales with each entity's trajectory
     # position instead of with the cell magnitude. Preset shorthand
     # (``"clean"`` / ``"slightly_messy"`` / ...) always leaves this False;
     # users opt in by passing the explicit dict form.
     scale_with_trajectory: bool = False
-    # 0.6-M23: mirrors ``NoiseConfig.noise_family``. Selects the additive
-    # jitter distribution — ``"gaussian"`` (default, byte-identical to
-    # pre-M23 behavior), ``"student_t"`` (heavy-tailed; requires
+    # Mirrors ``NoiseConfig.noise_family``. Selects the additive
+    # jitter distribution — ``"gaussian"`` (default, the standard
+    # additive jitter), ``"student_t"`` (heavy-tailed; requires
     # ``degrees_of_freedom``), or ``"laplace"`` (heavy-tailed, sharper
     # peak). Preset shorthand always resolves to ``"gaussian"``.
     noise_family: Literal["gaussian", "student_t", "laplace"] = "gaussian"
-    # 0.6-M23: mirrors ``NoiseConfig.degrees_of_freedom``. Required when
+    # Mirrors ``NoiseConfig.degrees_of_freedom``. Required when
     # ``noise_family="student_t"``; forbidden otherwise. The engine-side
     # validator on ``NoiseConfig`` raises with a clear message if the
     # combination is incoherent — the builder simply passes the field
@@ -1191,7 +1191,7 @@ class OutputInput(BaseModel):
     ``OutputInput(format=<word>, directory="output")`` default by
     ``_coerce_output``; pass the dict form to override the directory.
 
-    ``cell_budget`` (M7) mirrors ``OutputConfig.cell_budget`` — the
+    ``cell_budget`` mirrors ``OutputConfig.cell_budget`` — the
     soft cap consumed by the load-time scale estimator. ``None``
     falls through to ``PLOTSIM_CELL_BUDGET`` env var, then the
     2,000,000-cell default; ``0`` disables the soft gate; positive
@@ -1199,15 +1199,15 @@ class OutputInput(BaseModel):
     field through the builder lets ``create(output={'cell_budget':
     N})`` override the cap without env vars.
 
-    ``denormalized`` (0.6-M14a) mirrors ``OutputConfig.denormalized``
+    ``denormalized`` mirrors ``OutputConfig.denormalized``
     — opt-in wide-table companion writer. ``False`` (default) keeps
-    output byte-identical to pre-M14a. ``True`` emits
+    output without the wide companion. ``True`` emits
     ``<fct_name>_wide.{csv|parquet|jsonl}`` alongside each normalized
     fact table (or as a trailing block in the SQL dump when
     ``format == "sql"``), with FK'd dims left-joined onto the fact
     (SCD2 dims filtered to current state).
 
-    ``partition_by`` (0.6-M16a) mirrors ``OutputConfig.partition_by``
+    ``partition_by`` mirrors ``OutputConfig.partition_by``
     — opt-in Hive-style Parquet partitioning by the named column.
     ``None`` (default) keeps the single-file-per-table layout. When
     set, tables that have the column are written as a directory of
@@ -1215,14 +1215,14 @@ class OutputInput(BaseModel):
     without the column fall back to single files. Requires
     ``format='parquet'``.
 
-    ``format: jsonl`` (0.6-M16b) emits newline-delimited JSON — one
+    ``format: jsonl`` emits newline-delimited JSON — one
     JSON object per row, nested struct / array cells preserved as
     native JSON objects / arrays. Designed for streaming-ingestion
     workflows (Kafka / Kinesis / SQS replay), schema-on-read pipelines,
     and any consumer that prefers a row-at-a-time format over CSV's
     flat-string-cell encoding or Parquet's columnar binary.
 
-    ``format: sql`` + ``sql_dialect`` (0.6-M16c) emits a single
+    ``format: sql`` + ``sql_dialect`` emits a single
     ``data.sql`` file with dialect-aware DDL + batched INSERTs.
     ``sql_dialect`` is required to be one of ``postgresql`` / ``mysql``
     / ``sqlite``; default ``postgresql`` matches the most common
@@ -1260,7 +1260,7 @@ class ManifestInput(BaseModel):
 
 
 class SourceInput(BaseModel):
-    """0.6-M13: one upstream system in the multi-source / overlap layout.
+    """One upstream system in the multi-source / overlap layout.
 
     1:1 mirror of the engine's
     :class:`~plotsim.config.SourceDeclaration`. The builder layer
@@ -1419,7 +1419,7 @@ WindowLike = Union[WindowInput, dict[str, Any], tuple, list]
 ConnectionLike = Union[ConnectionInput, str, tuple, list, dict[str, Any]]
 
 
-# ── Connection phase (0.6-M11) ──────────────────────────────────────────────
+# ── Connection phase ──────────────────────────────────────────────
 #
 # A builder-side phase window over the time axis with its own connection
 # list. Mirrors the engine's ``CorrelationPhase`` but uses the
@@ -1429,7 +1429,7 @@ ConnectionLike = Union[ConnectionInput, str, tuple, list, dict[str, Any]]
 
 
 class ConnectionPhase(BaseModel):
-    """0.6-M11: a builder-side phase window with its own ``connections`` list.
+    """Builder-side phase window with its own ``connections`` list.
 
     ``start_period`` / ``end_period`` are inclusive bounds matching the
     engine's ``CorrelationPhase`` contract. ``connections`` accepts the
@@ -1490,9 +1490,9 @@ class UserInput(BaseModel):
     metrics: list[MetricInput] = Field(min_length=1)
     segments: list[SegmentInput] = Field(min_length=1)
     connections: list[ConnectionInput] = Field(default_factory=list)
-    # 0.6-M11: time-varying connections. Empty default → engine receives
+    # Time-varying connections. Empty default → engine receives
     # ``correlation_phases=[]`` and runs the single-Cholesky path
-    # (byte-identical to pre-M11). When non-empty, the baseline
+    # (single-Cholesky path). When non-empty, the baseline
     # ``connections`` list must also be non-empty — the engine validator
     # enforces this on the translated ``correlation_phases`` / ``correlations``
     # pair. ``max_length=64`` matches the engine cap.
@@ -1507,27 +1507,27 @@ class UserInput(BaseModel):
     dimensions: list[DimInput] = Field(default_factory=list)
     facts: list[FactInput] = Field(default_factory=list)
     events: list[EventInput] = Field(default_factory=list)
-    # M119: optional global seasonality. Empty list (default) → no
-    # modulation is configured and engine output is byte-identical to
-    # pre-M119 baselines.
+    # Optional global seasonality. Empty list (default) → no
+    # modulation is configured and engine output matches
+    # the unmodulated baseline.
     seasonality: list[SeasonalEffectInput] = Field(default_factory=list)
-    # M122: power-user features — bridges, quality injection, holdout
+    # Power-user features — bridges, quality injection, holdout
     # split, and entity-features emission. All four are optional; their
     # default empty / disabled forms produce engine output identical to
-    # pre-M122 baselines.
+    # the no-power-features baseline.
     bridges: list[BridgeInput] = Field(default_factory=list, max_length=20)
     quality: list[QualityIssueInput] = Field(default_factory=list, max_length=50)
     holdout: Optional[HoldoutInput] = None
     entity_features: Optional[EntityFeaturesInput] = None
-    # 0.6-M13: multi-source / overlap mode. Empty default → engine receives
+    # Multi-source / overlap mode. Empty default → engine receives
     # ``multi_source=None`` and the dim builder skips the per-source pass
-    # (byte-identical to pre-M13). When non-empty, at least 2 sources are
+    # (single-source dim build). When non-empty, at least 2 sources are
     # required — a 1-source declaration has no overlap to resolve. The
     # engine validator caps at 5 sources (teaching range); the builder
     # mirrors that cap so user typos surface at the builder layer with the
     # user's own input vocabulary in the error message.
     sources: list[SourceInput] = Field(default_factory=list, max_length=5)
-    # M124: optional explicit seed. When ``None`` the interpreter draws one
+    # Optional explicit seed. When ``None`` the interpreter draws one
     # from ``secrets.randbelow(2**32)`` (preserves prior non-determinism for
     # callers that don't pin a seed). When set, the interpreter threads the
     # value onto ``PlotsimConfig.seed`` verbatim — same seed in, same
@@ -1574,7 +1574,7 @@ class UserInput(BaseModel):
 
     @model_validator(mode="after")
     def _sources_valid(self) -> "UserInput":
-        """0.6-M13: validate the multi-source declaration block.
+        """Validate the multi-source declaration block.
 
         Empty list → feature off, no checks. Non-empty list must declare
         at least 2 distinct source names. The engine catches both rules
@@ -1678,7 +1678,7 @@ class UserInput(BaseModel):
 
     @model_validator(mode="after")
     def _bridge_references_resolve(self) -> "UserInput":
-        """M122: bridge.left/right must reference a declared dim or the
+        """Bridge.left/right must reference a declared dim or the
         auto-generated ``dim_{unit}`` / ``dim_date``; bridge.driver must
         reference a declared metric.
 
@@ -1709,7 +1709,7 @@ class UserInput(BaseModel):
 
     @model_validator(mode="after")
     def _entity_features_metrics_exist(self) -> "UserInput":
-        """M122: entity_features.metrics must reference declared metrics."""
+        """Entity_features.metrics must reference declared metrics."""
         if self.entity_features is None or not self.entity_features.metrics:
             return self
         metric_names = {m.name for m in self.metrics}

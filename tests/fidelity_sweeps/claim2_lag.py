@@ -1,14 +1,14 @@
 """Claim 2 — causal-lag fidelity at output level.
 
-Per Option C lean grid (operator-approved 2026-04-25): the dist axis on the
+Lean grid: the dist axis on the
 lagged metric collapses to poisson (the saas template's canonical lag
 target — engagement → support_tickets), the archetype axis collapses to
 sigmoid (the smooth-rising default), and the time window is 100 entities ×
 120 periods (long enough for cross-correlation analysis up to lag 30, shy
 of the spec's 100×360 which would be 3× the wall-clock cost).
 
-Full mission grid (6 dists × 5 lags × 3 weights × 3 archetypes × 5 seeds at
-100×360) deferred to a post-perf-pass M104+ when the per-cell cost no
+Full grid (6 dists × 5 lags × 3 weights × 3 archetypes × 5 seeds at
+100×360) deferred to a later perf pass when the per-cell cost no
 longer blows the session budget. The lean grid still characterizes the
 xfail's stated lag ≤ 1 boundary, the blend_weight axis, and the lag-30
 upper bound.
@@ -27,7 +27,7 @@ import sys
 import time
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -131,7 +131,10 @@ def _build_cfg(
     target = Metric(
         name="target",
         label="target",
-        distribution=lagged_dist,
+        distribution=cast(
+            Literal["lognorm", "gamma", "poisson", "beta", "normal", "weibull"],
+            lagged_dist,
+        ),
         params=target_params,
         polarity="positive",
         value_range=target_vr,
@@ -184,7 +187,23 @@ def _build_cfg(
                         Column(name="date_key", dtype="id", source="fk:dim_date.date_key"),
                         Column(name="entity_pk", dtype="id", source="fk:dim_entity.entity_pk"),
                         Column(name="driver_v", dtype="float", source="metric:driver"),
-                        Column(name="target_v", dtype=fct_target_dtype, source="metric:target"),
+                        Column(
+                            name="target_v",
+                            dtype=cast(
+                                Literal[
+                                    "int",
+                                    "float",
+                                    "string",
+                                    "date",
+                                    "boolean",
+                                    "id",
+                                    "struct",
+                                    "array",
+                                ],
+                                fct_target_dtype,
+                            ),
+                            source="metric:target",
+                        ),
                     ],
                 ),
             ],

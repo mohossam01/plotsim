@@ -1,14 +1,14 @@
-"""M118 — bridge cardinality validator row-count fix.
+"""Bridge cardinality validator row-count check.
 
-Regression cover for ``audit-report.md`` §3.1: the bridge cardinality gate
-in ``PlotsimConfig._cross_reference_integrity`` previously sized a
+Regression guard for the bridge cardinality gate
+in ``PlotsimConfig._cross_reference_integrity``: an earlier path sized a
 ``per_entity`` dim as ``sum(e.size for e in entities)`` instead of
 ``len(entities)``. ``Entity.size`` is a cohort-population value carried
 as a ``derived:size`` metadata column on the dim — it is **not** a row
 multiplier. ``build_dim_entity`` emits one row per ``Entity`` regardless
 of ``size``.
 
-The bug was masked in the builder path (M117 expansion always sets
+The bug was masked in the builder path (entity expansion always sets
 ``size=1``, so ``sum(e.size) == len(entities)``) but engine-direct
 configs with ``Entity.size > 1`` and a bridge whose second dim is
 ``per_entity`` could declare a ``cardinality.max`` that exceeded the
@@ -65,8 +65,8 @@ def test_bridge_cardinality_rejects_max_above_len_entities_engine_direct():
     """Engine-direct config: 3 entities, sizes 60/20/15 → dim_advisor has 3 rows.
 
     ``cardinality.max=4`` exceeds the actual row count (3) but is below
-    ``sum(e.size)=95``. Pre-M118 the validator computed the second-dim
-    count as ``sum(e.size)`` and silently accepted; post-fix it must
+    ``sum(e.size)=95``. The earlier validator computed the second-dim
+    count as ``sum(e.size)`` and silently accepted; the current path must
     reject.
     """
     cfg = _config_with_per_entity_second_dim(card_max=4)
@@ -88,7 +88,7 @@ def test_bridge_cardinality_uses_len_entities_not_sum_sizes():
 
     With three entities of sizes 60/20/15, a ``cardinality.max=10``
     must be rejected: it is well below ``sum(e.size)=95`` (which the
-    pre-M118 code would have accepted) but above the true dim row
+    earlier code would have accepted) but above the true dim row
     count of 3.
     """
     cfg = _config_with_per_entity_second_dim(card_max=10)

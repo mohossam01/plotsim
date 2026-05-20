@@ -12,7 +12,7 @@
 #    * Two segments (``flagship`` and ``standard``) ride two
 #      different archetypes against the same store dim. Geo is
 #      purely locational metadata — metrics do not vary by
-#      geography per the M9 spec.
+#      geography by design.
 #    * Two facts (footfall + sales) pull from the per-store
 #      trajectory; pair them with the dim to slice sales by
 #      region without any extra wiring.

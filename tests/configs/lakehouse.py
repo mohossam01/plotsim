@@ -7,7 +7,7 @@ surface fits your workflow:
 * ``lakehouse.yaml`` for config-as-data fixtures checked into git
 * this file for code-shaped configs that compose with regular Python
 
-Showcase template for the M7 large-scale generation surface.
+Showcase template for the large-scale generation surface with cell-budget output cap.
 Demonstrates the engine's vectorized lane on a daily-grain fact table
 that lakehouse / data-warehouse exercises (partitioning, query
 optimization, ELT performance) need to hit realistic row counts.

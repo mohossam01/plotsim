@@ -1,11 +1,10 @@
 """plotsim._distribution_registry — distribution family dispatch.
 
 Single source of truth for the per-family math the metric sampler, copula,
-and batch counterparts all need to share. Replaces the 5-6 identical
-distribution ladders that lived in ``plotsim.metrics`` (one in
-``sample_single_metric``, one in ``_get_scipy_dist``, one in
-``sample_single_metric_batch``, one in ``_column_cdf_batch`` / ``_column_ppf_batch``,
-plus the bypass ladder).
+and batch counterparts all share. Each consumer in ``plotsim.metrics`` —
+``sample_single_metric``, ``_get_scipy_dist``, ``sample_single_metric_batch``,
+``_column_cdf_batch`` / ``_column_ppf_batch``, and the bypass path — looks
+the family up here instead of carrying its own distribution ladder.
 
 Each family registers four primitives:
 
@@ -23,7 +22,7 @@ Each family registers four primitives:
     that admit a closed-form transform from a unit-Gaussian
     (lognorm, normal).
 
-The transform contract is what powers M127b's copula flip:
+The transform contract is what powers the copula flip:
 
   * ``direct_transform`` is the post-Cholesky path. Normal and lognorm have
     closed-form maps from a standard Gaussian to the metric's marginal, so
@@ -69,8 +68,8 @@ class DistributionFamily:
 # scipy's lognorm(s, scale=center) is the marginal we sample and invert.
 # A unit Gaussian maps directly to this marginal via:
 #     X = scale * exp(s * Z)
-# where ``Z ~ N(0, 1)``. That's the closed form M127b uses to skip the
-# Φ + ppf round trip for normal/lognorm families.
+# where ``Z ~ N(0, 1)``. That's the closed form the copula path uses
+# to skip the Φ + ppf round trip for normal/lognorm families.
 
 
 def _lognorm_sample_scalar(center, params, vr, rng):

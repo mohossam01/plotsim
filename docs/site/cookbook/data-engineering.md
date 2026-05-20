@@ -1,370 +1,396 @@
-# Pipeline fixtures & warehouse loading
+# Data engineering
 
-> plotsim as a fixture generator for ETL pipelines, dbt projects, and
-> warehouse loaders. Configurable corruption, deterministic output,
-> realistic FK / PK / dimensional structure.
+Recipes for pipeline fixtures, warehouse loading, and reproducible test
+data. Each one is a working snippet — copy, run, get the answer on
+disk. For mental-model context, see [How plotsim works](../user-guide/how-it-works.md).
 
----
+## Pin a deterministic fixture for CI
 
-## Why plotsim for warehouse work
+Check the YAML into `tests/fixtures/`. The fixture is the config, not
+the generated tables — same seed in, byte-identical output out.
 
-Warehouse-side tests usually live in one of three uncomfortable spots:
-
-1. **Hand-rolled fixtures** — three rows per table, drift away from
-   production over time, miss every interesting edge case.
-2. **Production snapshots** — privacy headaches, slow to refresh,
-   expensive to store.
-3. **Random data tools** — Faker fills cells but the cells don't agree
-   with each other; FK / PK relationships have to be wired up by hand.
-
-plotsim sits in between: realistic *shape* and *structure* without real
-data. Same config + same seed → byte-identical output, so your pipeline
-tests reproduce. Configurable quality injection lets you assert dirty-
-data handling explicitly.
-
-The companion notebook is the runnable, end-to-end walkthrough:
-[**de_use_cases.ipynb**](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/de_use_cases.ipynb).
-
----
-
-## Quick start — two paths to the same dataset
-
-The bundled `saas` template exists in two equivalent forms — pick
-whichever fits your workflow.
-
-=== "CLI + YAML"
-
-    ```bash
-    plotsim template saas -o saas_fixture.yaml
-    plotsim run saas_fixture.yaml -o ./fixtures --validate --strict
-    ```
-
-    `--strict` aborts the write if any validation check fails.
-    `--validate` prints the report after generation. The output dir
-    contains every dim / fact / event table, plus
-    `manifest.json` and `validation_report.txt`.
-
-=== "Python API"
+=== "Python"
 
     ```python
     from plotsim import create_from_yaml, generate_tables, write_tables
 
-    cfg = create_from_yaml("saas_fixture.yaml")
-    tables = generate_tables(cfg)
-    write_tables(tables, cfg, output_dir="./fixtures")
+    config = create_from_yaml("tests/fixtures/saas_clean.yaml")
+    tables = generate_tables(config)
+    write_tables(tables, config, output_dir="tests/_tmp", quiet=True)
     ```
 
-    Or skip the YAML round-trip entirely — the
-    [`saas_template.py`](https://github.com/mohossam01/plotsim/blob/main/plotsim/configs/templates/saas_template.py)
-    bundled with plotsim shows the same SaaS template authored as
-    `create(**kwargs)` directly, paired with `saas.yaml` in the
-    same directory.
-
-Pin `seed:` in the YAML (or pass `seed=42` to `create`) and the fixture
-is byte-stable across CI runs.
-
----
-
-## Pin a deterministic fixture for CI
-
-Check the YAML into `tests/fixtures/`. The fixture is the *config*,
-not the generated CSVs. Any test can rebuild byte-identical tables
-in O(seconds).
-
-=== "CLI"
+=== "YAML"
 
     ```bash
     plotsim run tests/fixtures/saas_clean.yaml -o tests/_tmp --quiet
     ```
 
-=== "pytest"
+**On disk:** every dim/fact/event/bridge CSV plus `config.yaml`,
+`validation_report.txt`, `manifest.json`.
 
-    ```python
-    import pytest
-    import numpy as np
-    from plotsim import create_from_yaml, generate_tables
+**Learn more:** [How plotsim works → Determinism](../user-guide/how-it-works.md#determinism).
 
-    @pytest.fixture(scope="session")
-    def saas_fixture():
-        cfg = create_from_yaml("tests/fixtures/saas_clean.yaml")
-        return generate_tables(cfg, np.random.default_rng(cfg.seed))
+## Generate Parquet for a data-lake fixture
 
-    def test_fact_grain(saas_fixture):
-        fct = saas_fixture["fct_revenue"]
-        assert not fct.duplicated(subset=["company_id", "date_key"]).any()
-    ```
-
-`generate_tables` returns a `dict[str, pandas.DataFrame]` keyed by
-table name — exactly what most test assertions want.
-
----
-
-## Inject dirty data — all six quality issue types
-
-The `quality` block runs *after* generation, corrupting rows
-post-hoc. The clean values are recorded in the manifest under
-`quality_injections` so a test can recover ground truth without
-re-running generation.
-
-=== "YAML"
-
-    ```yaml
-    quality:
-      - { table: fct_engagement,      issue: null_injection,  rate: 0.05, column: engagement_score }
-      - { table: fct_engagement,      issue: duplicate_rows,  rate: 0.02 }
-      - { table: dim_company,         issue: type_mismatch,   rate: 0.01, column: industry }
-      - { table: evt_login,           issue: late_arrival,    rate: 0.03 }
-      - { table: fct_support_tickets, issue: schema_drift,    rate: 0.05, column: ticket_count }
-      - { table: fct_engagement,      issue: volume_anomaly,  rate: 1.0, mode: spike, period: 5 }
-      - { table: fct_engagement,      issue: volume_anomaly,  rate: 0.5, mode: drop,  periods: [11, 17] }
-    ```
+Switch the format and the rest stays the same. Parquet preserves
+nested cells and is partition-aware.
 
 === "Python"
 
     ```python
     from plotsim import create, generate_tables, write_tables
 
-    cfg = create(
-        # ... about / unit / window / metrics / segments as in your template ...
-        quality=[
-            {"table": "fct_engagement", "issue": "null_injection",
-             "rate": 0.05, "column": "engagement_score"},
-            {"table": "fct_engagement", "issue": "duplicate_rows", "rate": 0.02},
-            {"table": "dim_company",    "issue": "type_mismatch",
-             "rate": 0.01, "column": "industry"},
-            {"table": "evt_login",      "issue": "late_arrival", "rate": 0.03},
-            {"table": "fct_support_tickets", "issue": "schema_drift",
-             "rate": 0.05, "column": "ticket_count"},
-            {"table": "fct_engagement", "issue": "volume_anomaly",
-             "rate": 1.0, "mode": "spike", "period": 5},
-            {"table": "fct_engagement", "issue": "volume_anomaly",
-             "rate": 0.5, "mode": "drop", "periods": [11, 17]},
+    config = create(
+        about="Orders warehouse fixture",
+        unit="customer",
+        window=("2024-01", "2024-12", "monthly"),
+        output={"format": "parquet", "directory": "./lake"},
+        metrics=[
+            {"name": "engagement",   "type": "score", "polarity": "positive"},
+            {"name": "order_volume", "type": "count", "polarity": "positive"},
+        ],
+        segments=[
+            {"name": "loyal",   "count": 60, "archetype": "growth"},
+            {"name": "lapsing", "count": 40, "archetype": "decline"},
         ],
     )
-    tables = generate_tables(cfg)
-    write_tables(tables, cfg, output_dir="./fixtures_dirty")
+    write_tables(generate_tables(config), config)
     ```
-
-`schema_drift` adds a `{col}_v2` companion column and nulls the
-original on the affected rows. `late_arrival` adds an
-`_arrival_period` column. `volume_anomaly` is row-level: `mode: spike`
-appends duplicates of `floor(rate × N)` rows at the target period(s);
-`mode: drop` removes them. PK / FK / `date_key` columns are skipped
-automatically — quality never breaks referential integrity.
-
-See the [data_quality.ipynb](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/data_quality.ipynb)
-notebook for assertions against the recovered clean values.
-
----
-
-## Distributional noise (separate from quality)
-
-`quality` corrupts the on-disk table after generation. **`noise`**
-perturbs metric values *during* generation — the realised values
-deviate from the trajectory-driven center, but FK / PK / grain
-contracts are untouched. Four named presets cover the typical
-fuzz-test ladder:
 
 === "YAML"
 
     ```yaml
-    # Preset shorthand (alias 'messy' also accepted; see config-reference)
-    noise: realistic
+    about: Orders warehouse fixture
+    unit: customer
+    window: { start: "2024-01", end: "2024-12", every: monthly }
+    output:
+      format: parquet
+      directory: ./lake
 
-    # Or set the three dials explicitly
-    noise:
-      gaussian_sigma: 0.05
-      outlier_rate: 0.02
-      mcar_rate: 0.01
+    metrics:
+      - { name: engagement,   type: score, polarity: positive }
+      - { name: order_volume, type: count, polarity: positive }
+
+    segments:
+      - { name: loyal,   count: 60, archetype: growth }
+      - { name: lapsing, count: 40, archetype: decline }
     ```
+
+**On disk:** one `.parquet` per table. Requires `pip install "plotsim[parquet]"`.
+
+**Learn more:** [Output and scaling → Parquet](../user-guide/output-and-scaling.md#parquet).
+
+## Hive-partition Parquet by year
+
+For multi-year warehouses, partition by a column that exists on at
+least one table. The engine writes a directory tree
+`<table>/<col>=<value>/...` for tables that have the column; others
+fall back to single files.
 
 === "Python"
 
     ```python
-    cfg = create(
-        # ... about / unit / window / metrics / segments ...
-        noise="realistic",          # σ=0.05, outliers=2%, NaN=1%
-    )
+    output={
+        "format":       "parquet",
+        "directory":    "./lake",
+        "partition_by": "year",
+    }
     ```
-
-Use `perfectly_clean` (the default — same as omitting `noise`) for
-golden-path tests, `realistic` or `dirty` for fuzz tests where the
-pipeline has to handle imperfect data without breaking. See the full
-preset table at
-[`config-reference.md` §noise](../config-reference.md#noise).
-
----
-
-## Warehouse-loader rehearsal — Parquet output
-
-CSV is the default; flip one field for typed, compressed Parquet
-that any DuckDB / Snowflake / BigQuery / Redshift loader will accept:
 
 === "YAML"
 
     ```yaml
     output:
-      format: parquet
-      directory: ./fixtures_parquet
+      format:       parquet
+      directory:    ./lake
+      partition_by: year
     ```
+
+**On disk:** `dim_date/year=2023/...`, `dim_date/year=2024/...`. Tables
+without a `year` column write as single files.
+
+**Learn more:** [Output and scaling → Partitioned Parquet](../user-guide/output-and-scaling.md#partitioned-parquet).
+
+## Streaming-ingestion fixture (JSONL)
+
+JSONL is line-delimited JSON — one row per line, nested cells preserved
+natively, ideal for Kafka/Kinesis/SQS replay.
 
 === "Python"
 
     ```python
-    cfg = create(
-        # ... about / unit / window / metrics / segments ...
-        output={"format": "parquet", "directory": "./fixtures_parquet"},
-    )
-    write_tables(tables, cfg)
+    output={"format": "jsonl", "directory": "./stream"}
     ```
-
-Same engine path, same seed, ~5–10× smaller on disk. Requires
-`pip install plotsim[parquet]`. See
-[Output formats](../user-guide/output-formats.md).
-
----
-
-## Multi-locale fixtures
-
-Single faker locale (default `en_US`) or a list — useful when
-fixtures need to look multinational.
 
 === "YAML"
 
     ```yaml
-    locale: [en_US, ja_JP, de_DE, pt_BR]
+    output:
+      format: jsonl
+      directory: ./stream
     ```
+
+**On disk:** `*.jsonl` per table. Cells use ISO-8601 dates, JSON
+`null` for missing, native nested JSON for struct/array columns.
+
+**Learn more:** [Output and scaling → JSONL](../user-guide/output-and-scaling.md#jsonl).
+
+## Database-ready SQL dump
+
+Generate dialect-aware DDL + INSERTs (100 rows per statement) for a
+target database.
 
 === "Python"
 
     ```python
-    cfg = create(
-        # ...
-        locale=["en_US", "ja_JP", "de_DE", "pt_BR"],
+    output={"format": "sql", "directory": "./load", "sql_dialect": "postgresql"}
+    ```
+
+=== "YAML"
+
+    ```yaml
+    output:
+      format: sql
+      directory: ./load
+      sql_dialect: postgresql
+    ```
+
+**On disk:** single `data.sql` with `CREATE TABLE` for every dim/fact/event/bridge, dialect-mapped column types, and batched
+INSERTs. Primary and foreign keys land as constraints when the actual
+data is unique.
+
+**Learn more:** [Output and scaling → SQL](../user-guide/output-and-scaling.md#sql).
+
+## CDC audit on the fact you reconcile
+
+Set `cdc: true` on the fact whose rows your pipeline reconciles after
+the fact closes. Quality issues on that fact then flip `_op` to `"U"`
+and bump `_updated_at`.
+
+=== "Python"
+
+    ```python
+    config = create(
+        # ... metrics, segments, etc. ...
+        facts=[
+            {
+                "name": "fct_revenue",
+                "metrics": ["mrr"],
+                "cdc": True,
+                "columns": [
+                    {"name": "date_key",   "type": "ref.dim_date"},
+                    {"name": "company_id", "type": "ref.dim_company"},
+                    {"name": "mrr",        "type": "metric.mrr"},
+                ],
+            },
+        ],
+        quality=[
+            {"table": "fct_revenue", "issue": "late_arrival", "rate": 0.02},
+        ],
     )
     ```
 
-Affects every `faker.*` column (company names, person names, addresses).
-Static, metric, and pool columns are untouched.
+=== "YAML"
 
----
+    ```yaml
+    facts:
+      - name: fct_revenue
+        metrics: [mrr]
+        cdc: true
+        columns:
+          - { name: date_key,   type: ref.dim_date }
+          - { name: company_id, type: ref.dim_company }
+          - { name: mrr,        type: metric.mrr }
 
-## Schema-evolution / migration testing
+    quality:
+      - { table: fct_revenue, issue: late_arrival, rate: 0.02 }
+    ```
 
-Generate two fixtures from the same base config with different
-metric or table sets, then diff. Two `create_from_yaml` calls is the
-cleanest path; both YAML files share `seed:` so the columns that
-overlap are byte-identical:
+**On disk:** `fct_revenue.csv` carries `_inserted_at`, `_updated_at`,
+`_op` columns. Late-arrival rows leave `_op="I"` (row-level issue);
+null injection / type mismatch / schema drift on this fact flip
+`_op="U"`.
 
-```python
-import numpy as np
-from plotsim import create_from_yaml, generate_tables
+**Learn more:** [Designing tables → CDC audit columns](../user-guide/designing-tables.md#cdc-audit-columns).
 
-cfg_v1 = create_from_yaml("saas_v1.yaml")
-cfg_v2 = create_from_yaml("saas_v2.yaml")    # adds tickets_v2 metric
+## Denormalized wide tables for warehouse consumers
 
-v1 = generate_tables(cfg_v1, np.random.default_rng(cfg_v1.seed))
-v2 = generate_tables(cfg_v2, np.random.default_rng(cfg_v2.seed))
+Some downstream consumers want one wide table per fact with every
+FK'd dim left-joined onto it. Set `denormalized: true`:
 
-added   = set(v2["fct_support_tickets"].columns) - set(v1["fct_support_tickets"].columns)
-removed = set(v1["fct_support_tickets"].columns) - set(v2["fct_support_tickets"].columns)
+=== "Python"
+
+    ```python
+    output={"format": "csv", "denormalized": True}
+    ```
+
+=== "YAML"
+
+    ```yaml
+    output:
+      format: csv
+      denormalized: true
+    ```
+
+**On disk:** `<fct>.csv` (normalized) and `<fct>_wide.csv`
+(denormalized) per fact. Dim columns are prefixed `<dim>__`; SCD2 dims
+filter to `is_current=True`.
+
+**Learn more:** [Output and scaling → Denormalized wide tables](../user-guide/output-and-scaling.md#denormalized-wide-tables).
+
+## Inject quality issues for pipeline-failure tests
+
+Six issue types let you teach a pipeline how to fail and recover. The
+manifest's `quality_injections` section records every corruption with
+the original row indices and clean values — your answer key.
+
+=== "Python"
+
+    ```python
+    quality=[
+        # Null engagement during onboarding blackout
+        {"table": "fct_engagement", "issue": "null_injection", "rate": 0.03, "column": "engagement"},
+        # Client retries duplicating login events
+        {"table": "evt_login", "issue": "duplicate_rows", "rate": 0.015},
+        # Late-arriving revenue reconciliation
+        {"table": "fct_revenue", "issue": "late_arrival", "rate": 0.02},
+        # Schema drift on order_total (v2 column)
+        {"table": "fct_orders", "issue": "schema_drift", "rate": 0.04, "column": "order_total"},
+        # Black Friday spike at period 11
+        {
+            "table":  "evt_login",
+            "issue":  "volume_anomaly",
+            "rate":   0.5,
+            "mode":   "spike",
+            "period": 11,
+        },
+    ]
+    ```
+
+=== "YAML"
+
+    ```yaml
+    quality:
+      - { table: fct_engagement, issue: null_injection, rate: 0.03, column: engagement }
+      - { table: evt_login,      issue: duplicate_rows, rate: 0.015 }
+      - { table: fct_revenue,    issue: late_arrival,   rate: 0.02 }
+      - { table: fct_orders,     issue: schema_drift,   rate: 0.04, column: order_total }
+      - table:  evt_login
+        issue:  volume_anomaly
+        rate:   0.5
+        mode:   spike
+        period: 11
+    ```
+
+**On disk:** corrupted rows in the named tables; `manifest.json`
+carries a `quality_injections` list with the original indices and
+clean values per `(issue_index, table, column)`.
+
+**Learn more:** [Adding realism → Quality issues](../user-guide/adding-realism.md#quality-issues).
+
+## Multi-source overlap for entity-resolution tests
+
+When two upstream systems both record "customer" but disagree on
+identifiers, names, and attributes, plotsim emits drifted per-source
+dim copies alongside the canonical dim.
+
+=== "Python"
+
+    ```python
+    sources=[
+        {"name": "crm",     "key_scheme": "uuid_short", "name_drift_rate": 0.10, "attribute_drift_rate": 0.05},
+        {"name": "billing", "key_scheme": "numeric",    "name_drift_rate": 0.05, "attribute_drift_rate": 0.15},
+    ]
+    ```
+
+=== "YAML"
+
+    ```yaml
+    sources:
+      - { name: crm,     key_scheme: uuid_short, name_drift_rate: 0.10, attribute_drift_rate: 0.05 }
+      - { name: billing, key_scheme: numeric,    name_drift_rate: 0.05, attribute_drift_rate: 0.15 }
+    ```
+
+**On disk:** `dim_<entity>_crm.csv` and `dim_<entity>_billing.csv`
+alongside the canonical `dim_<entity>.csv`. Each per-source row has a
+drifted name, attributes, and a key in the per-source scheme.
+`manifest.source_entity_mappings` records the canonical ↔ per-source
+mapping per (entity, source).
+
+**Learn more:** [Running experiments → Multi-source overlap](../user-guide/running-experiments.md#multi-source-overlap).
+
+## Raise the cell-budget cap for a large run
+
+The validator raises if total cells exceed 2,000,000 without opt-in:
+
+```bash
+plotsim run config.yaml -o ./output --allow-large-dataset
 ```
 
-`v2` includes the new metric in every fact whose `metrics:` list
-references it; existing rows still match `v1` for shared columns
-(deterministic seed contract). Authoring both as YAML keeps the
-diff between the two configs reviewable by hand.
+Or in the config:
 
----
+=== "Python"
 
-## Validate fixtures programmatically
+    ```python
+    output={"format": "parquet", "cell_budget": 5_000_000}
+    ```
 
-`validate()` runs every cross-table integrity check the engine
-supports — PK uniqueness, FK closure, grain, date-spine integrity,
-SCD continuity, bridge integrity, causal-lag coherence,
-correlation positive-semi-definiteness, null policy, empty event
-tables, temporal coherence:
+=== "YAML"
 
-```python
-from plotsim import create_from_yaml, generate_tables, validate
+    ```yaml
+    output:
+      format:      parquet
+      cell_budget: 5000000
+    ```
 
-cfg = create_from_yaml("saas_fixture.yaml")
-tables = generate_tables(cfg)
-report = validate(cfg, tables)
+The hard ceiling is 50,000,000 cells and is not overridable.
 
-if not report.ok:
-    for issue in report.errors:
-        print(f"[{issue.check}] {issue.table}: {issue.message}")
-    raise AssertionError(f"{len(report.errors)} validation errors")
-```
+**Learn more:** [Output and scaling → Cell-budget gate](../user-guide/output-and-scaling.md#cell-budget-gate).
 
-In a CI script, `plotsim run config.yaml --strict` does the same
-gate at the CLI layer.
+## Log-file companion for event tables
 
----
+For pipelines that ingest log files, set `log_format` on an event
+table — a Python `str.format` template whose placeholders match column
+names. The writer emits `<event_name>.log` alongside the CSV/Parquet.
 
-## The manifest as oracle for pipeline-output comparison
+=== "Python"
 
-`manifest.json` records every entity's archetype, every event
-firing, every quality injection, every SCD band crossing, every
-bridge association. Use it as ground truth for assertions about
-your pipeline's row counts and aggregates.
+    ```python
+    events=[
+        {
+            "name":         "evt_login",
+            "trigger":      "proportional",
+            "driver":       "engagement",
+            "scale":        10.0,
+            "log_format":   "{event_ts} [INFO] {company_id} login {event_id}",
+            "log_filename": "logins.log",
+            "columns":      [
+                {"name": "event_id",   "type": "id"},
+                {"name": "date_key",   "type": "ref.dim_date"},
+                {"name": "company_id", "type": "ref.dim_company"},
+                {"name": "event_ts",   "type": "timestamp"},
+            ],
+        },
+    ]
+    ```
 
-```python
-import json
-from pathlib import Path
+=== "YAML"
 
-mf = json.loads(Path("./fixtures/manifest.json").read_text(encoding="utf-8"))
+    ```yaml
+    events:
+      - name: evt_login
+        trigger: proportional
+        driver: engagement
+        scale: 10.0
+        log_format: "{event_ts} [INFO] {company_id} login {event_id}"
+        log_filename: logins.log
+        columns:
+          - { name: event_id,   type: id }
+          - { name: date_key,   type: ref.dim_date }
+          - { name: company_id, type: ref.dim_company }
+          - { name: event_ts,   type: timestamp }
+    ```
 
-# Pipeline aggregate vs. expected event count from the manifest
-n_pipeline_logins = pipeline_output["dim_company"]["lifetime_logins"].sum()
-n_manifest_logins = sum(
-    sum(f["row_counts"]) for f in mf["event_firings"]
-    if f["table"] == "evt_login"
-)
-assert n_pipeline_logins == n_manifest_logins
-```
+**On disk:** `evt_login.csv` plus `logins.log` (one line per event).
 
-See [Manifest reference](../manifest-reference.md) for every
-section.
-
----
-
-## Performance — know the cell-count budget
-
-`entities × periods` drives wall-clock and memory. The engine
-prints a one-line summary at config load and gates absurd configs
-explicitly:
-
-| Cell count | Behavior |
-|---|---|
-| `≤ 500,000` | Silent (just the summary line) |
-| `> 500,000` | Stderr advisory recommending `output.format: parquet` and `generation_mode: auto` |
-| `> soft budget` (default `2,000,000`) | `ValueError` at load with instructions to opt in |
-| `> soft budget` with opt-in | Stderr large-dataset notice, generation proceeds |
-| `> 50,000,000` | Hard ceiling — `ValueError` regardless of opt-in |
-
-Two ways to opt into above-soft-budget runs: `--allow-large-dataset` on
-the CLI, or `PLOTSIM_ALLOW_LARGE_DATASET=1` in the environment. Three
-ways to change the soft-budget threshold itself: `output.cell_budget`
-in the config (recommended; reproducible from YAML alone),
-`PLOTSIM_CELL_BUDGET=N` env var, or the `2,000,000`-cell default.
-`output.cell_budget: 0` (or `PLOTSIM_CELL_BUDGET=0`) disables the soft
-cap entirely; only the `50,000,000`-cell hard ceiling still applies.
-See [Limits](../config-reference.md#limits-and-performance-gates) for
-the full ladder; `tests/configs/lakehouse.yaml` in the repo is a
-worked example of a config near the 1.5M-cell range.
-
----
-
-## See also
-
-- [data_quality.ipynb](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/data_quality.ipynb) —
-  every quality issue type with examples
-- [pipeline_testing.ipynb](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/pipeline_testing.ipynb) —
-  deeper end-to-end recipe
-- [CLI reference](../cli-reference.md) — every subcommand and flag
-- [Schema guide](../user-guide/schema-guide.md) — designing dim / fact / event tables
-- [Output formats](../user-guide/output-formats.md) — CSV vs Parquet
-- [Config field reference §quality](../config-reference.md#quality) — every quality issue field
-- [Config field reference §noise / §output / §locale](../config-reference.md#noise) — the three top-level dials
+**Learn more:** [Output and scaling → Log-file companion writer](../user-guide/output-and-scaling.md#log-file-companion-writer).

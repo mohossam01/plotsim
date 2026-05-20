@@ -174,8 +174,8 @@ def compute_trajectory(
         start_period: first period at which the entity is active (0 = present
             for the full window). Periods ``[0, start_period)`` are NaN-filled;
             the archetype's full curve plays out across the active window
-            ``[start_period, n_periods)``. Default ``0`` preserves pre-M8a
-            behaviour byte-for-byte.
+            ``[start_period, n_periods)``. Default ``0`` means the entity is
+            active for the full window with no cold-start prefix.
 
     Returns:
         np.ndarray of shape (n_periods,). Active periods are in [0.0, 1.0];
@@ -240,8 +240,8 @@ def compute_all_trajectories(
                 f"entity {entity.name!r} references unknown archetype "
                 f"{entity.archetype!r}; config validation should have caught this"
             )
-        # F9 / 0.5: Entity.overrides is now Optional[EntityOverrides]
-        # rather than a permissive dict. compute_trajectory's interface
+        # Entity.overrides is an Optional[EntityOverrides] model;
+        # compute_trajectory's interface
         # stays dict-keyed for direct test callers — convert here.
         overrides_dict = entity.overrides.model_dump() if entity.overrides is not None else None
         out[entity.name] = compute_trajectory(

@@ -99,7 +99,6 @@ include = ["plotsim*"]
 
 [tool.setuptools.package-data]
 plotsim = ["py.typed"]
-"plotsim.configs" = ["*.yaml"]
 "plotsim.configs.templates" = ["*.yaml"]
 
 [tool.ruff]

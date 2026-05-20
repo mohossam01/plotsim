@@ -1,6 +1,6 @@
-"""M111 — Higham nearest-PD correlation projection.
+"""Higham nearest-PD correlation projection.
 
-Covers the project-and-warn flow that replaced FIX-F04's hard raise on
+Covers the project-and-warn flow on
 non-PD correlation matrices:
 
   * Pure algorithm (`_higham_nearest_pd`, `_eigvalue_clip_to_pd`,
@@ -17,7 +17,7 @@ non-PD correlation matrices:
     byte-identical fact-table values.
   * Bundled-template byte-identity guarantee — every shipped template
     has a PD matrix, so `correlation_adjustments` stays `None` and
-    output stays byte-identical to pre-M111.
+    output stays byte-identical: the historical lane runs byte-identically modulo the schema version string.
 """
 
 from __future__ import annotations
@@ -170,7 +170,7 @@ class TestPDPassthrough:
         out, used, fallback = project_correlation_matrix(mat)
         assert used is False
         assert fallback is False
-        # Byte-identical: the pre-M111 contract for already-PD inputs.
+        # Byte-identical: the contract for already-PD inputs is no-op passthrough.
         assert np.array_equal(out, mat)
 
 
@@ -300,15 +300,15 @@ class TestFrobeniusOptimality:
 
 
 class TestFidelityOnSpecCases:
-    """Mission-spec fidelity bounds."""
+    """Fidelity bounds on representative non-PD inputs."""
 
     def test_pre_tuning_saas_coefs_mean_adjustment_under_010(self):
-        # Mission spec acceptance: pre-tuning saas coefs (0.82, -0.75, 0.68)
+        # Acceptance bound: the original-intent saas coefs (0.82, -0.75, 0.68)
         # → mean per-pair adjustment < 0.10 after Higham projection.
         # The actual saas template structure is a sparse 4×4 chain (not
         # a dense 3-cycle): engagement↔mrr, engagement↔churn_risk,
         # support_tickets↔churn_risk. Off-diagonals not on those edges
-        # are 0.0. Reconstruct that sparse pre-tuning matrix here.
+        # are 0.0. Reconstruct that sparse original-intent matrix here.
         names = ["engagement", "mrr", "churn_risk", "support_tickets"]
         idx = {n: i for i, n in enumerate(names)}
         mat = np.eye(4)
@@ -326,7 +326,7 @@ class TestFidelityOnSpecCases:
             already_pd = True
         except np.linalg.LinAlgError:
             already_pd = False
-        assert not already_pd, "pre-tuning saas matrix should be non-PD"
+        assert not already_pd, "original-intent saas matrix should be non-PD"
         out, used, _fallback = project_correlation_matrix(mat)
         assert used is True
         deltas = [
@@ -338,7 +338,7 @@ class TestFidelityOnSpecCases:
         assert mean_delta < 0.10, f"mean per-pair adjustment {mean_delta:.4f} ≥ 0.10"
 
     def test_twenty_metric_moderate_pairs_mean_adjustment_under_005(self):
-        # Mission spec: 20-metric matrix with 12 moderate (≈0.4) pairs
+        # 20-metric matrix with 12 moderate (≈0.4) pairs
         # → mean per-pair adjustment < 0.05. Construct deterministically.
         n = 20
         mat = np.eye(n)
@@ -364,11 +364,11 @@ class TestFidelityOnSpecCases:
 class TestConvergence:
     """Algorithm converges within 200 iterations for matrices ≤ 50×50.
 
-    The mission's adversarial test: 50×50 with all off-diagonals at 0.95.
+    The adversarial test: 50×50 with all off-diagonals at 0.95.
     """
 
     def test_converges_on_50x50_adversarial(self):
-        # Mission's adversarial spec was "all off-diagonals at 0.95", but a
+        # The adversarial input is conceptually "all off-diagonals at 0.95", but a
         # 50×50 with that structure has min eigenvalue 0.05 (PD by far —
         # rank-1 update of identity). To genuinely stress the algorithm,
         # construct a random asymmetric 50×50 with extreme correlations
@@ -530,7 +530,7 @@ class TestAdjustmentRecords:
 
 
 class TestWarningFormat:
-    """Warning text format pinned by mission spec."""
+    """Warning text format is stable across runs."""
 
     def test_warning_text_includes_every_adjusted_pair(self):
         records = [
@@ -576,8 +576,8 @@ class TestWarningFormat:
 
 class TestLoadTimeValidator:
     def test_pd_config_loads_without_warning(self):
-        # Education has a PD correlation matrix post-M112 (the saas YAML's
-        # correlations got reverted to non-PD originals so Higham now fires
+        # Education has a PD correlation matrix (the saas YAML's
+        # correlations are non-PD originals so Higham fires
         # on saas — pick a known-PD template for this test).
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -639,7 +639,7 @@ class TestLoadTimeValidator:
 
 class TestProjectOrIssue:
     def test_pd_returns_no_issues_no_records(self):
-        # Education has a PD matrix post-M112 (saas reverted to non-PD).
+        # Education has a PD matrix (saas is non-PD).
         cfg = load_config(EDU_YAML)
         issues, adjustments, projected = project_correlation_or_issue(cfg)
         assert issues == []
@@ -664,7 +664,7 @@ class TestProjectOrIssue:
 
 class TestManifestIntegration:
     def test_manifest_correlation_adjustments_none_for_pd_template(self):
-        # Education is the canonical PD bundled template post-M112.
+        # Education is the canonical PD bundled template.
         cfg = load_config(EDU_YAML)
         # Manifest doesn't need real trajectories for this assertion;
         # zeros suffice.
@@ -723,7 +723,7 @@ class TestEndToEndDeterminism:
 
     @pytest.mark.parametrize("path", [EDU_YAML, RETAIL_YAML])
     def test_pd_bundled_templates_have_no_correlation_adjustments(self, path):
-        # Education and retail are PD by construction post-M112. Higham must
+        # Education and retail are PD by construction. Higham must
         # not fire on them — projection passthrough is byte-identical.
         with warnings.catch_warnings():
             warnings.simplefilter("error", UserWarning)
@@ -732,8 +732,8 @@ class TestEndToEndDeterminism:
 
     @pytest.mark.parametrize("path", [SAAS_YAML, HR_YAML, MARKETING_YAML])
     def test_non_pd_bundled_templates_record_correlation_adjustments(self, path):
-        # M112 reverted saas/hr correlations to original intended values
-        # (now slightly non-PD) and introduced marketing with five
+        # The saas/hr correlations carry the original intended values
+        # (slightly non-PD), and marketing ships with five
         # intentionally non-PD pairs. Higham projects all three at load
         # time and stashes the per-pair record on ``_correlation_adjustments``
         # (a list of dicts, mirroring what surfaces in manifest.json).

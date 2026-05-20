@@ -1,9 +1,9 @@
-"""F13 regression — dead-schema audit (M102).
+"""F13 regression — dead-schema audit.
 
-Mission 100 review found two instances of "schema field accepted at
+An earlier review found two instances of "schema field accepted at
 load but unused at runtime" (``Entity.overrides`` permissive dict
-in F9 / mission 100, ``StageDefinition.threshold_exit`` in F8 /
-mission 100). The 0.2.0 cleanup closed the same class for
+in F9, ``StageDefinition.threshold_exit`` in F8 (both surfaced in that
+earlier review). The 0.2.0 cleanup closed the same class for
 ``Metric.default_curve``, ``MetricOverride.curve``,
 ``noise.temporal_jitter_days``, and ``noise.duplicate_rate``.
 
@@ -22,7 +22,7 @@ display fields surfaced through YAML round-trip are listed here
 with the structural reason — these uses are real but the
 attribute-read regex doesn't see them.
 
-Audit performed in mission 102 / F13. The 8 entries below are the
+Audit performed under the F13 regression. The 8 entries below are the
 full set of fields that didn't have an attribute read at the time
 of the audit. Re-running the audit after schema changes is
 expected; adding entries should be deliberate, not ambient.
@@ -63,7 +63,7 @@ ALLOWLIST: dict[tuple[str, str], str] = {
     ),
     ("EntityOverrides", "inflection_month"): (
         "consumed via overrides.model_dump() then dict.get() in "
-        "trajectory.compute_all_trajectories — F9-introduced "
+        "trajectory.compute_all_trajectories — an introduced "
         "indirection that the attribute-read heuristic doesn't see"
     ),
     ("Metric", "label"): ("display field surfaced via model_dump and YAML serialization"),

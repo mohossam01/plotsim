@@ -1,8 +1,8 @@
 """Tests for the public template-discovery API: ``list_templates`` and
-``load_template`` exported from ``plotsim`` (M129).
+``load_template`` exported from ``plotsim``.
 
 Scope is the public surface only — the underlying YAML content is covered
-by ``test_templates_m112.py``.
+by ``test_bundled_templates.py``.
 """
 
 from __future__ import annotations

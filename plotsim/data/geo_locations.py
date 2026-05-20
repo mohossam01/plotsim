@@ -6,7 +6,7 @@ The full record is what the geo provider draws as a row-level "bundle" so a
 dim row that requests both ``geo.country`` and ``geo.city`` always emits a
 city that is in the stated country.
 
-Why a curated list: M9d's spec rules out geocoding API calls and exhaustive
+Why a curated list: the geo provider's design rules out geocoding API calls and exhaustive
 global coverage. Roughly 250 entries across 15 countries is enough breadth
 for portfolio / demo dim tables ("here are 200 store locations") while
 staying small enough to read at a glance and audit by hand. The

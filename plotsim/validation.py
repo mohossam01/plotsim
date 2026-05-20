@@ -135,10 +135,10 @@ class ValidationReport:
 
 
 def _is_nullish(value: Any) -> bool:
-    # F3 (M102): pandas nullable extension dtypes (Int64, BooleanDtype) carry
+    # Pandas nullable extension dtypes (Int64, BooleanDtype) carry
     # `pd.NA` for missing values, not Python None or float NaN. `pd.isna`
     # uniformly handles None, float NaN, np.datetime64('NaT'), and pd.NA.
-    # 0.6-M14c: nested cells (dict / list from struct / array columns) are
+    # Nested cells (dict / list from struct / array columns) are
     # never nullish; ``pd.isna`` returns an element-wise array for lists,
     # which raises ``ValueError`` on ``bool(...)``. Short-circuit them so
     # the null-policy validator treats nested values as present.
@@ -200,10 +200,10 @@ def _numeric_series(series) -> np.ndarray:
     )
 
 
-# --- Pre-generation: cold-start active-period gate (0.6-M8b) ---------------
+# --- Pre-generation: cold-start active-period gate ---------------
 
 
-# 0.6-M8b: minimum active periods per entity. An entity with fewer
+# Minimum active periods per entity. An entity with fewer
 # periods than this generates degenerate output: its archetype curve
 # can't unfold meaningfully, lag pipelines have no warmup, and any
 # downstream cohort/survival analysis loses statistical power. Two
@@ -253,13 +253,13 @@ def validate_cold_start_active_periods(config: PlotsimConfig) -> list[str]:
     return errors
 
 
-# --- Pre-generation: treatment / control gate (0.6-M8c) ---------------------
+# --- Pre-generation: treatment / control gate ---------------------
 
 
 def validate_treatment_assignments(config: PlotsimConfig) -> list[str]:
     """Return load-time error messages for malformed treatment configs.
 
-    Pure config check, no DataFrame inputs. Mirrors the M8b
+    Pure config check, no DataFrame inputs. Mirrors the cold-start
     ``validate_cold_start_active_periods`` pattern so a misconfigured
     YAML fails at load instead of producing a dataset where the lift
     silently never applies.
@@ -307,7 +307,7 @@ def validate_treatment_assignments(config: PlotsimConfig) -> list[str]:
             and entity.treatment_target_metric is None
         ):
             # No treatment fields set — the no-op default. Skip every
-            # gate so a config that doesn't use the M8c surface is
+            # gate so a config that doesn't use the treatment surface is
             # invisible to this validator.
             continue
         if entity.treatment_start_period >= n_periods:
@@ -337,7 +337,7 @@ def validate_treatment_assignments(config: PlotsimConfig) -> list[str]:
     return errors
 
 
-# --- Pre-generation: entity features config gates (M108) --------------------
+# --- Pre-generation: entity features config gates --------------------
 
 
 def validate_entity_features_config(config: PlotsimConfig) -> list[str]:
@@ -411,7 +411,7 @@ def validate_entity_features_config(config: PlotsimConfig) -> list[str]:
     return errors
 
 
-# --- Pre-generation: holdout-split config gates (M109) ----------------------
+# --- Pre-generation: holdout-split config gates ----------------------
 
 
 def validate_holdout_config(config: PlotsimConfig) -> list[str]:
@@ -522,7 +522,7 @@ def validate_narrative_columns(config: PlotsimConfig) -> list[str]:
          ``per_entity_per_period``. Dim tables are static and have no
          trajectory axis; per_period facts have no entity axis to look
          up an archetype against; event tables aren't wired for
-         per-row trajectory threading. M10 ships fact-only.
+         per-row trajectory threading. NarrativeSource is fact-only.
       2. Every archetype name in ``narrative.lexicons`` must resolve to
          a declared archetype in ``config.archetypes``. Stale or
          misspelled archetype names would silently produce KeyErrors at
@@ -583,7 +583,7 @@ def validate_narrative_columns(config: PlotsimConfig) -> list[str]:
     return errors
 
 
-# --- Pre-generation: PoolSource entity-coverage gates (M114) ----------------
+# --- Pre-generation: PoolSource entity-coverage gates ----------------
 
 
 def validate_value_pool_coverage(config: PlotsimConfig) -> list[str]:
@@ -602,7 +602,7 @@ def validate_value_pool_coverage(config: PlotsimConfig) -> list[str]:
       1. ``PoolSource`` columns are only meaningful on tables where
          every row resolves to exactly one entity and where the
          engine has wired the per-row entity → pool lookup: per_entity
-         dims (M114), per_entity_per_period facts, variable-grain
+         dims, per_entity_per_period facts, variable-grain
          fact tables, per_parent_row child facts, and event tables.
          Per_period facts, reference dims, and sub-entity dims are
          out of scope — either no per-row entity binding or no
@@ -614,7 +614,7 @@ def validate_value_pool_coverage(config: PlotsimConfig) -> list[str]:
          ``config.entities``) are flagged as a separate error so the
          author notices stale-after-edit pool entries.
 
-    0.6-M19 Fix 1 widened gate (1) from "per_entity dim only" to
+    Gate (1) covers per_entity dims plus variable-grain facts,
     add variable-grain facts, per_parent_row child facts, and event
     tables so authors can curate per-entity value pools on the fact
     / event rows directly (e.g. ``payment_method`` on ``fct_orders``)
@@ -758,7 +758,7 @@ def validate_correlation_psd(config: PlotsimConfig) -> list[ValidationIssue]:
       * Both Higham and eigenvalue-clipping fallback failed → one
         ``error`` issue. Should never happen for symmetric input.
 
-    0.6-M11: also re-checks every ``correlation_phases`` entry. Each
+    Also re-checks every ``correlation_phases`` entry. Each
     phase's matrix is independently projectable; a failure on any phase
     produces an issue tagged with the phase index in the message.
 
@@ -770,9 +770,9 @@ def validate_correlation_psd(config: PlotsimConfig) -> list[ValidationIssue]:
     issues, _adjustments, _projected = project_correlation_or_issue(config)
     if issues:
         return issues
-    # 0.6-M11: ``getattr`` defaults the absent-field case to ``[]`` so this
+    # ``getattr`` defaults the absent-field case to ``[]`` so this
     # validator stays callable on minimal mocks / shimmed configs that
-    # predate the M11 field. Real ``PlotsimConfig`` instances always have
+    # lack the field. Real ``PlotsimConfig`` instances always have
     # the field; the defensive path is only for engine-direct callers that
     # construct partial namespaces in tests.
     for phase_idx, phase in enumerate(getattr(config, "correlation_phases", []) or []):
@@ -788,7 +788,7 @@ def project_phase_correlation_or_issue(
     config: PlotsimConfig,
     phase_idx: int,
 ) -> tuple[list[ValidationIssue], Optional[list[dict]], Optional[np.ndarray]]:
-    """0.6-M11: per-phase analogue of ``project_correlation_or_issue``.
+    """Per-phase analogue of ``project_correlation_or_issue``.
 
     Operates on ``config.correlation_phases[phase_idx].correlations``
     instead of the baseline ``config.correlations``. Returns the same
@@ -1259,7 +1259,7 @@ def _lag_alignment_better_for_entity(
     broken lags (where the shift drops the correlation magnitude toward
     zero) without flagging the IC/smooth-trajectory interaction above.
 
-    0.6-M9b: when ``decay_window`` is set, the decay kernel smears the
+    With adstock decay: when ``decay_window`` is set, the decay kernel smears the
     response over ``[lag, lag + decay_window - 1]`` periods, so the peak
     xcorr can sit anywhere in that window. Take the strongest |Pearson|
     over the candidate range and compare to ``|unlagged|`` with the same
@@ -1782,7 +1782,7 @@ def validate_cross_dim_fk_cardinality(
     return issues
 
 
-# --- Check 10: SCD Type 2 integrity (M106) -----------------------------------
+# --- Check 10: SCD Type 2 integrity -----------------------------------
 
 
 def validate_scd_integrity(
@@ -1923,7 +1923,7 @@ def validate_scd_integrity(
     return issues
 
 
-# --- Check 11: bridge integrity (M107) --------------------------------------
+# --- Check 11: bridge integrity --------------------------------------
 
 
 def validate_bridge_integrity(
@@ -2332,7 +2332,7 @@ def validate_table_schema(config: PlotsimConfig) -> list[str]:
 
 
 def validate_parent_child_facts(config: PlotsimConfig) -> list[str]:
-    """0.6-M18: parent/child + sibling-fact reference consistency.
+    """Parent/child + sibling-fact reference consistency.
 
     Checks:
       1. Every ``per_parent_row`` child's ``parent_table`` references an
@@ -2351,7 +2351,7 @@ def validate_parent_child_facts(config: PlotsimConfig) -> list[str]:
          user-declared column on the child (the engine emits a column
          with that name; a collision would silently overwrite the
          user's data).
-      6. **Sibling-fact references** (0.6-M18 Fix 3). Non-per_parent_row
+      6. **Sibling-fact references**. Non-per_parent_row
          fact tables MAY declare ``fk:fct_<name>.<pk>`` columns. The
          referenced fact must exist, the referenced column must be the
          parent's primary key, and the referencing fact must have a
@@ -2395,7 +2395,7 @@ def validate_parent_child_facts(config: PlotsimConfig) -> list[str]:
                 errors.append(
                     f"table {tbl.name!r} parent_table={parent_name!r} "
                     f"is itself per_parent_row; multi-level parent/child "
-                    f"chains are out of scope for 0.6-M18"
+                    f"chains are out of scope in this version"
                 )
                 continue
             # Single-column parent PK guard (the auto-synthesized child
@@ -2465,7 +2465,7 @@ def validate_parent_child_facts(config: PlotsimConfig) -> list[str]:
                     f"relationship."
                 )
                 continue
-            # 0.6-M18 Fix 3: sibling-fact reference. Validate the
+            # Sibling-fact reference. Validate the
             # referenced fact + column + the same-entity-draw
             # precondition.
             if tbl.type != "fact":
@@ -2523,7 +2523,7 @@ def validate_parent_child_facts(config: PlotsimConfig) -> list[str]:
                     f"without one. Add a per_entity dim FK column."
                 )
 
-    # 0.6-M18 Fix 3: combined dependency-graph cycle check (parent_table
+    # Combined dependency-graph cycle check (parent_table
     # edges + fk:fct_* column edges). The per-table cycle check above
     # only walks parent_table; this catches A.fk→B + B.fk→A and similar.
     fact_dep_edges: dict[str, set[str]] = {n: set() for n in fact_names}
@@ -2722,7 +2722,7 @@ def validate_advanced(config: PlotsimConfig) -> list[str]:
             errors.append(
                 f"dim table {tbl.name!r} declares an scd_type2 column "
                 f"({scd_cols_on_table[0].name!r}) but grain is "
-                f"{tbl.grain!r}; V1 SCD Type 2 only versions per_entity "
+                f"{tbl.grain!r}; SCD Type 2 only versions per_entity "
                 f"dims (one entity → many versions). Reference and date "
                 f"dims have no entity axis to version against"
             )
@@ -2731,7 +2731,7 @@ def validate_advanced(config: PlotsimConfig) -> list[str]:
             names = [c.name for c in scd_cols_on_table]
             errors.append(
                 f"dim table {tbl.name!r} has {len(scd_cols_on_table)} "
-                f"scd_type2 columns ({names}); V1 supports at most one "
+                f"scd_type2 columns ({names}); at most one "
                 f"SCD axis per dim table — combining axes would multiply "
                 f"versioned-row fan-out"
             )

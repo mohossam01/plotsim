@@ -1,4 +1,4 @@
-# F16 (M102) — synthetic non-bundled config exercising every parse_source
+# Synthetic non-bundled config exercising every parse_source
 # branch on per_entity_per_period fact tables.
 #
 # Two fact tables share the same dispatch coverage. fct_vectorized takes the
@@ -9,8 +9,8 @@
 # date / cross-dim), GeneratedSource (timestamp / date_key / period_label),
 # StaticSource, and DerivedSource (period_index / entity_id) on both paths.
 #
-# Boolean dtype on MetricSource/LagSource is intentionally absent — F12 (M102)
-# rejects that combination at config load. ThresholdSource and
+# Boolean dtype on MetricSource/LagSource is intentionally absent — config load
+# rejects that combination. ThresholdSource and
 # ProportionalSource live on event tables, not facts, and have their own
 # dispatch sites covered elsewhere.
 
@@ -111,7 +111,7 @@ tables:
       - {name: "region", dtype: "string", source: "static:emea"}
       - {name: "p_idx", dtype: "int", source: "derived:period_index"}
       - {name: "entity_label", dtype: "string", source: "derived:entity_id"}
-      # M105: TextBucketSource — vectorized branch coverage.
+      # TextBucketSource — vectorized branch coverage.
       - {name: "sentiment", dtype: "string", source: "text:bucket:[low, mid, high]"}
     primary_key: "row_id"
     foreign_keys:
@@ -136,7 +136,7 @@ tables:
       - {name: "period_lbl", dtype: "string", source: "generated:period_label"}
       - {name: "p_idx", dtype: "int", source: "derived:period_index"}
       - {name: "entity_label", dtype: "string", source: "derived:entity_id"}
-      # M105: TextBucketSource — scalar fallback branch coverage.
+      # TextBucketSource — scalar fallback branch coverage.
       - {name: "sentiment", dtype: "string", source: "text:bucket:[low, mid, high]"}
     primary_key: "row_id"
     foreign_keys:

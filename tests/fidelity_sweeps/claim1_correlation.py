@@ -1,11 +1,11 @@
 """Claim 1 — correlation fidelity.
 
-Per D1(c) operator decision: a focused subset of 10 pairings produces the
+A focused subset of 10 pairings produces the
 headline numbers, with the full 6x6 (36 pairings) reserved as an optional
 appendix sweep that the operator can launch overnight via run_full_matrix().
 
 Methodology mirrors test_metrics.py::_simulate_correlated_pair (the canonical
-R-01 fixture). Use a flat plateau trajectory (constant 0.5) so the
+correlation fixture). Use a flat plateau trajectory (constant 0.5) so the
 trajectory signal is held fixed and the only correlation source is the
 configured Cholesky-injection mechanism. Generate via
 plotsim.metrics.generate_entity_metrics (not the full generate_tables) so
@@ -19,7 +19,7 @@ reconstruct any cell.
 
 Out of scope here (reported but not measured):
 - Noise envelope effects (gaussian_sigma > 0). Configured noise is 0 in
-  these cells so the measurement isolates the copula. This matches R-01's
+  these cells so the measurement isolates the copula. This matches the canonical correlation fixture's
   methodology and lets the report cite a clean tolerance for the copula
   itself; a separate sentence in statistical-fidelity.md notes that
   configured noise widens the observed Pearson tolerance.
@@ -31,7 +31,7 @@ from __future__ import annotations
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 import numpy as np
 
@@ -77,7 +77,10 @@ def _make_metric(name: str, dist: str) -> Metric:
     return Metric(
         name=name,
         label=name,
-        distribution=dist,
+        distribution=cast(
+            Literal["lognorm", "gamma", "poisson", "beta", "normal", "weibull"],
+            dist,
+        ),
         params=params,
         polarity="positive",
         value_range=vr,
@@ -104,11 +107,11 @@ FOCUSED_PAIRS: list[tuple[str, str]] = [
 DISTRIBUTIONS = ["lognorm", "gamma", "poisson", "beta", "normal", "weibull"]
 
 MAGNITUDES = [-0.7, -0.3, 0.0, 0.3, 0.7]
-# Option C lean grid (operator-approved 2026-04-25): n_metrics axis collapsed
+# Lean grid: n_metrics axis collapsed
 # to the canonical pair-only baseline, sample-size axis collapsed to (100, 24).
-# Full axes deferred to a post-perf-pass M104+ when the per-cell cost no longer
-# blows the session budget (currently ~7 s/cell at 100×24 vs the mission spec's
-# 0.3 s assumption — see project/notes/spot-checks-report.md fix item 11).
+# Full axes deferred to a later perf pass when the per-cell cost no longer
+# blows the session budget (currently ~7 s/cell at 100×24 vs the original
+# 0.3 s assumption).
 N_METRIC_OPTIONS = [2]
 SAMPLE_SIZE_OPTIONS = [(100, 24)]
 SEEDS_PER_CELL = 5
@@ -252,7 +255,7 @@ def run_correlation_sweep(
 
 
 def run_focused() -> int:
-    """Headline focused-subset sweep (per D1(c))."""
+    """Headline focused-subset sweep."""
     return run_correlation_sweep(FOCUSED_PAIRS, RESULT_CSV, label="claim1-focused")
 
 

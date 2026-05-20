@@ -7,8 +7,8 @@ whichever surface fits your workflow:
 * ``latency_skew.yaml`` for config-as-data fixtures checked into git
 * this file for code-shaped configs that compose with regular Python
 
-Showcase template for explicit per-metric distributions (mission
-0.6-M6). Every metric below pins its ``distribution`` +
+Showcase template for per-metric distribution choice. Every metric below
+pins its ``distribution`` +
 ``distribution_params`` instead of letting the interpreter auto-pick
 from ``type`` + ``range``. See ``metrics-and-connections.md`` for the
 six-family table and precedence rules.

@@ -1,6 +1,6 @@
-"""F7 regression — duplicate correlation entries (M102).
+"""Reject duplicate correlation entries at config load.
 
-Pre-fix: ``PlotsimConfig`` accepted any list of ``CorrelationPair``
+Regression guard: ``PlotsimConfig`` previously accepted any list of ``CorrelationPair``
 entries without checking for duplicate ``(metric_a, metric_b)``
 keys. Downstream, ``_build_correlation_matrix`` reduced the list to
 an ``(a, b) → coefficient`` mapping with last-write-wins (assignment
@@ -8,7 +8,7 @@ into ``mat[i, j]`` overwrites). A user who configured the same pair
 twice with conflicting coefficients got whichever entry happened to
 land last, with no warning or error.
 
-Post-fix: ``PlotsimConfig._cross_reference_integrity`` raises
+Current behavior: ``PlotsimConfig._cross_reference_integrity`` raises
 ``ValidationError`` when two correlation entries reference the same
 unordered pair, citing both coefficients and the pair name. The
 check runs before the PSD gate so the duplicate report has priority

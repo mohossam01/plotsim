@@ -1,19 +1,19 @@
-"""0.6-M19 Fix 8 — PK prefix distinguishability.
+"""PK prefix distinguishability.
 
-Pre-fix, the engine derived a single-character prefix from each
+Without auto-disambiguation, the engine would derive a single-character prefix from each
 sequential-PK table's name (first char after stripping the
 ``dim_`` / ``fct_`` / ``evt_`` type prefix). Two tables sharing a
 first character — ``fct_orders`` and ``fct_order_items``,
 ``dim_company`` and ``evt_churn``, etc. — produced colliding PKs
-(both ``o-00001`` / both ``c-00001``), which broke joins on those
+(both ``o-00001`` / both ``c-00001``), breaking joins on those
 PK values and made the output ambiguous.
 
-This module covers the post-fix surface:
+This module covers the auto-disambiguation surface:
 
   * ``Table.pk_prefix`` is an optional explicit override.
   * ``PlotsimConfig._resolve_pk_prefixes`` auto-derives a unique
     prefix per table: first char when there's no collision (the
-    pre-fix behavior, preserved byte-for-byte on non-colliding
+    single-letter behavior, preserved byte-for-byte on non-colliding
     configs), the full stripped name when colliding tables would
     otherwise share a first char.
   * The resolved map is read via ``config.pk_prefix_for(table_name)``
@@ -135,8 +135,8 @@ def _make_config(extra_tables: list[Table], entities: list[Entity] | None = None
 
 
 def test_single_letter_prefix_kept_when_no_collision():
-    """Backward compat: a config where every table's first stripped
-    character is unique keeps the pre-fix single-character prefixes.
+    """A config where every table's first stripped
+    character is unique keeps single-character prefixes.
     """
     dim_plan = Table(
         name="dim_plan",
@@ -188,7 +188,7 @@ def test_first_letter_collision_promotes_to_stripped_names():
 
 def test_event_and_dim_collision_promotes_both():
     """``dim_company`` + ``evt_churn`` (both stripped → ``c``) both
-    promote — the M19 fix isn't dim-only, it covers facts and events
+    promote — auto-disambiguation isn't dim-only, it covers facts and events
     too."""
     dim_company = Table(
         name="dim_company",
@@ -295,7 +295,7 @@ def test_orders_vehicle_produces_distinguishable_pks():
     orders_pks = tables["fct_orders"]["order_id"].tolist()
     items_pks = tables["fct_order_items"]["item_id"].tolist()
     returns_pks = tables["fct_returns"]["return_id"].tolist()
-    # No overlap between orders and order_items PKs (the M19 bug).
+    # No overlap between orders and order_items PKs. Regression guard: shared first-character prefixes used to collide.
     assert set(orders_pks).isdisjoint(
         items_pks
     ), "fct_orders and fct_order_items PKs overlap — auto-disambiguation broke"
@@ -311,8 +311,8 @@ def test_orders_vehicle_produces_distinguishable_pks():
 
 def test_collision_free_config_preserves_single_letter_pks_end_to_end():
     """Generate from a config with no first-char collisions and
-    confirm every dim and event PK keeps the pre-M19 single-letter
-    shape — the backward-compat invariant the mission required.
+    confirm every dim and event PK keeps the single-letter
+    shape on non-colliding configs.
     """
     dim_plan = Table(
         name="dim_plan",

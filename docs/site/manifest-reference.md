@@ -21,12 +21,29 @@
 1. `config.manifest.include` is True (default), **and**
 2. A `manifest` argument was passed to `write_tables`.
 
-The function-level CLI does this automatically. Programmatic callers
-must build the manifest first via `build_manifest(...)` and pass it
-through:
+`plotsim.run` and the CLI handle both halves automatically — the
+typical path is one call:
 
 ```python
-from plotsim import generate_tables_with_state, build_manifest, write_tables
+import plotsim
+
+cfg = plotsim.load_template("saas")
+plotsim.run(cfg, "./output")  # ./output/manifest.json now exists
+```
+
+Set `manifest: {include: false}` on the builder config (or
+`config.manifest.include = False` on the engine config) to suppress
+`manifest.json` for microbenchmarks and sandboxed CI runs.
+
+Advanced callers that need the generation state before persistence
+can call the engine-internal helpers directly — useful for inspecting
+trajectory tapes, asserting invariants, or constructing the manifest
+without writing it:
+
+```python
+import plotsim
+from plotsim.tables import generate_tables_with_state  # engine-internal helper
+from plotsim.manifest import build_manifest
 
 tables, state = generate_tables_with_state(cfg)
 manifest = build_manifest(
@@ -34,8 +51,12 @@ manifest = build_manifest(
     scd_state=state.scd, bridge_state=state.bridges,
     entity_metrics=state.entity_metrics,
 )
-write_tables(tables, cfg, manifest=manifest)
+plotsim.write_tables(tables, cfg, manifest=manifest)
 ```
+
+`plotsim.tables` is an engine-internal namespace; the helper above may
+change between releases. `plotsim.manifest` and the top-level
+`plotsim` workflow names are stable.
 
 The JSON serialization is byte-deterministic — same `(config, seed)`
 produces a byte-identical `manifest.json`. Encoding: UTF-8,
@@ -47,7 +68,7 @@ produces a byte-identical `manifest.json`. Encoding: UTF-8,
 
 ```json
 {
-  "schema_version": "1.10",
+  "schema_version": "1.11",
   "seed": 42,
   "config_sha256": "<64-char hex>",
   "archetype_assignments": [...],
@@ -1100,7 +1121,7 @@ nullified_rows = [
 manifest model directly:
 
 ```python
-from plotsim import ManifestSchema
+from plotsim.types import ManifestSchema
 
 manifest = ManifestSchema.model_validate_json(Path("output/manifest.json").read_text())
 ```

@@ -115,13 +115,13 @@ def _per_entity_dim_names(config: PlotsimConfig) -> set[str]:
 
 
 def _fact_topo_order(config: PlotsimConfig) -> list[str]:
-    """0.6-M18: topological order over fact-table dependencies.
+    """Topological order over fact-table dependencies.
 
     Two edge types contribute to the graph:
 
       * ``per_parent_row`` child → parent fact (``parent_table`` field).
       * Any fact column with source ``fk:fct_<other>.<col>`` → referenced
-        fact (sibling-fact reference, 0.6-M18 Fix 3).
+        fact (sibling-fact reference).
 
     Returns fact names in a build order that guarantees every fact's
     dependencies are materialized before the fact itself. Stability:
@@ -326,7 +326,7 @@ def _compute_entity_metrics(
     rng: np.random.Generator,
     cholesky_L: Optional[np.ndarray] = None,
     cholesky_by_period: Optional[list[np.ndarray]] = None,
-    bypass_counter: Optional[dict[str, int]] = None,  # noqa: ARG001 — M127b backward compat
+    bypass_counter: Optional[dict[str, int]] = None,  # noqa: ARG001 — retained for backward-compat callers
 ) -> dict[str, dict[str, np.ndarray]]:
     """Generate the per-entity metric series dict the engine reads from.
 
@@ -406,21 +406,22 @@ def _compute_entity_metrics(
             standard_by_arch[entity.archetype] = []
             overridden_by_arch[entity.archetype] = []
             archetype_order.append(entity.archetype)
-        # 0.6-M8a: cold-start entities also exit the batch — the
+        # Cold-start entities also exit the batch — the
         # archetype-batched path computes one shared trajectory per
         # archetype (no per-entity start_period axis), so an entity with
         # ``start_period > 0`` would silently use the wrong trajectory.
         # Route them through the serial path (same lane as overridden
         # entities), where ``compute_all_trajectories`` already passed
         # the right per-entity trajectory via ``trajectories[entity.name]``.
-        # 0.6-M8c: same routing for entities with a treatment lift —
+        # Same routing for entities with a treatment lift —
         # the vectorized batch path doesn't apply per-entity treatment
         # shifts (the trajectory tensor and centers are shared across
-        # the batch axis). Routing to serial keeps the fix simple;
-        # lifting the constraint is documented in the M8a completion
-        # report under [m8a/vectorized-cold-start-fallback-perf] (the
-        # same tensor reshaping unlocks both cold-start and treatment
-        # in the vectorized path).
+        # the batch axis). Routing to serial keeps the implementation
+        # simple; lifting the constraint would require reshaping the
+        # archetype-batched trajectory tensor so per-entity start
+        # periods and treatment shifts ride the batch axis, which is
+        # the change that unlocks both cold-start and treatment in
+        # the vectorized path.
         if (
             entity.overrides
             or entity.start_period > 0
@@ -482,7 +483,7 @@ def _compute_entity_metrics(
     return entity_metrics_v
 
 
-# --- M121b: chunked fact builder seam ---------------------------------------
+# --- Chunked fact builder seam ----------------------------------------------
 
 
 def iter_fact_chunks(
@@ -644,14 +645,14 @@ def build_fact_tables(
             cholesky_by_period=cholesky_by_period,
         )
 
-    # Category B Layer 4: materialize metric series as a dense (E, P, M) float64
+    # Materialize metric series as a dense (E, P, M) float64
     # ndarray keyed by config.entities order (not sorted name order — row order
     # in the fact tables must match the config entity iteration order).
     # Null values (MCAR / poisson-with-MCAR) become ``np.nan``. Downstream
     # column builders index into this array instead of dict-of-dict lookups.
     metrics_3d = _build_metrics_3d(config, entity_metrics, n_periods)
 
-    # M105: pack trajectories as a (E, P) float64 array keyed by
+    # Pack trajectories as a (E, P) float64 array keyed by
     # ``config.entities`` order, mirroring ``metrics_3d``'s entity axis.
     # ``TextBucketSource`` and any future trajectory-position-driven source
     # type reads from this array rather than re-deriving positions from the
@@ -663,7 +664,7 @@ def build_fact_tables(
     fact_out: dict[str, pd.DataFrame] = {}
     fake = _make_faker(rng, config.locale)
 
-    # 0.6-M18: topological build order over fact dependencies. Two edge
+    # Topological build order over fact dependencies. Two edge
     # types contribute: ``per_parent_row`` child → parent (parent_table)
     # and any fact column with ``fk:fct_*`` → referenced fact (sibling
     # references). Single pass through facts in topo order replaces the
@@ -702,7 +703,7 @@ def build_fact_tables(
                 metrics_3d,
             )
         elif tbl.grain == "variable":
-            # 0.6-M18: variable-grain fact (parent of per_parent_row
+            # Variable-grain fact (parent of per_parent_row
             # children OR sibling-referenced fact). Row count is
             # trajectory-driven via ``row_count_source``. Routes through
             # ``_build_variable_grain_fact`` which reads the driver
@@ -722,7 +723,7 @@ def build_fact_tables(
                     f"{tbl.row_count_source!r} resolves to "
                     f"{type(parsed_rc).__name__}; only "
                     f"ProportionalSource is supported on variable-grain "
-                    f"fact tables in 0.6"
+                    f"fact tables"
                 )
             fact_out[tbl.name] = _build_variable_grain_fact(
                 tbl,
@@ -762,7 +763,7 @@ def _drop_cold_start_rows(
 ) -> pd.DataFrame:
     """Drop per-(entity, period) rows where ``period_index < entity.start_period``.
 
-    0.6-M8a: cold-start entities NaN-fill their trajectory prefix; the
+    Cold-start entities NaN-fill their trajectory prefix; the
     metric pipeline emits ``None`` cells for those periods, but the row
     itself is still constructed (in entity-major order, ``E * P`` rows
     total). This helper takes the entity-major fact DataFrame and drops
@@ -770,8 +771,8 @@ def _drop_cold_start_rows(
     active period only.
 
     Fast-path: if every entity has ``start_period == 0`` the function
-    returns the input unchanged — no allocation, no copy. This preserves
-    pre-M8a behaviour byte-for-byte for existing configs.
+    returns the input unchanged — no allocation, no copy. Configs that
+    do not opt into cold-start incur zero cost.
 
     Row order assumption: ``_build_per_entity_per_period_fact`` emits
     rows in ``config.entities`` order, ``n_periods`` rows per entity. The
@@ -881,8 +882,8 @@ def _build_per_entity_per_period_fact(
 ) -> pd.DataFrame:
     """Build one per_entity_per_period fact table.
 
-    Category B Layer 4 took this from list-of-dict + per-cell Python calls to
-    column-oriented numpy construction. Shape invariant preserved: rows are
+    The vectorized lane builds this via column-oriented numpy
+    construction. Shape invariant: rows are
     in ``config.entities`` × ``range(n_periods)`` order (entity-major). The
     scalar path is retained as a fallback for columns whose resolution either
     consumes the RNG at fact-build time (``FakerSource``) or needs Python
@@ -897,7 +898,7 @@ def _build_per_entity_per_period_fact(
         )
     local_entity_col, parent_entity_table, parent_entity_pk = entity_fk
     parent_entity_dim = dim_tables[parent_entity_table]
-    # M106: SCD-expanded per_entity dims hold N × versions rows, with the
+    # SCD-expanded per_entity dims hold N × versions rows, with the
     # entity business key repeated across versions. Collapse to a canonical
     # one-row-per-entity view (first version per entity) for PK lookup —
     # ``expand_scd_dims`` iterates entities in ``config.entities`` order, so
@@ -971,9 +972,9 @@ def _build_per_entity_per_period_fact(
     # time forces the scalar per-row loop so call order is preserved. No
     # shipped template exercises this branch via FakerSource alone, but the
     # `narrative_reviews` template lands here via NarrativeSource.
-    # F3 (M102): boolean MetricSource / LagSource columns no longer force the
-    # scalar fallback — `_coerce_array_for_dtype` handles them correctly in
-    # the vectorized path.
+    # Boolean MetricSource / LagSource columns route through the
+    # vectorized path; ``_coerce_array_for_dtype`` handles the boolean
+    # coercion so they do not force the scalar fallback.
     forces_scalar = any(
         isinstance(p, (FakerSource, NarrativeSource, NestedSource)) for _, p in parsed_cols
     )
@@ -1134,7 +1135,7 @@ def _vectorized_per_entity_per_period_fact(
         "entity_pk_repeated": entity_pk_repeated,
         "date_key_tiled": date_key_tiled,
         "period_idx_col": period_idx_col,
-        # 0.6-M19 Fix 2: RangeSource vec handler reads ``rng`` for its
+        # RangeSource vec handler reads ``rng`` for its
         # bulk ``rng.uniform`` / ``rng.integers`` draw. Other handlers
         # ignore the key.
         "rng": rng,
@@ -1248,7 +1249,7 @@ def _fact_vec_derived(parsed: DerivedSource, ctx: dict):
 
 
 def _fact_vec_range(parsed: RangeSource, ctx: dict):
-    """0.6-M19 Fix 2: bulk per-row uniform draw on a vectorized fact.
+    """Bulk per-row uniform draw on a vectorized fact.
 
     Integer columns get ``rng.integers(min, max + 1)`` (inclusive
     upper bound — matches numpy's semantics for discrete ranges);
@@ -1354,7 +1355,7 @@ def _fact_vec_pool(parsed: PoolSource, ctx: dict):
 
 
 def _fact_vec_text_bucket(parsed: TextBucketSource, ctx: dict):
-    # M105: trajectory-position-driven text emission. ``trajectories_2d``
+    # Trajectory-position-driven text emission. ``trajectories_2d``
     # is shape (E, P); flatten in the same row-major (entity, period)
     # order the entity_pk_repeated / date_key_tiled axes use, then map
     # each position into a bucket index. ``min(int(p * N), N - 1)``
@@ -1469,14 +1470,14 @@ def _resolve_fact_cell(
 ):
     """Scalar per_entity_per_period fact cell resolver.
 
-    M127b: dispatch table moved into ``COLUMN_DISPATCH`` under the
-    ``PER_ENTITY_PER_PERIOD_FACT_SCALAR`` builder kind. The handler bodies
-    below are unchanged from the pre-M127b inline ladder; the registry
-    just collapses the ``isinstance`` chain into a dict lookup.
+    Dispatch goes through ``COLUMN_DISPATCH`` under the
+    ``PER_ENTITY_PER_PERIOD_FACT_SCALAR`` builder kind, which collapses
+    the per-source-type ``isinstance`` chain into a dict lookup. Each
+    handler below resolves one source kind.
 
     ``entity`` and ``rng`` are present for the ``NarrativeSource`` handler
     only; other handlers ignore them. Callers from inside the engine pass
-    both; tests that call this directly with positional args (pre-M10) keep
+    both; tests that call this directly with positional args keep
     working because the new kwargs default to ``None``.
     """
     parsed = parse_source(col.source)
@@ -1581,9 +1582,9 @@ def _fact_scalar_derived(parsed: DerivedSource, ctx: dict):
 def _fact_scalar_nested(parsed: NestedSource, ctx: dict):
     """Build one nested cell (struct → dict, array → list) on a scalar fact row.
 
-    0.6-M14c: forced-scalar path (the vectorized branch hands off via
+    Forced-scalar path: the vectorized branch hands off via
     ``forces_scalar`` because nested values can't ride numpy's typed
-    arrays). Per-row determinism follows the seeded engine RNG, so
+    arrays. Per-row determinism follows the seeded engine RNG, so
     same seed → byte-identical column.
     """
     from plotsim.dimensions import _generate_nested_value
@@ -1679,7 +1680,7 @@ def _fact_scalar_narrative(parsed: NarrativeSource, ctx: dict):
 
 
 def _fact_scalar_text_bucket(parsed: TextBucketSource, ctx: dict):
-    # M105: scalar-fallback bucket lookup. Same index arithmetic as the
+    # Scalar-fallback bucket lookup. Same index arithmetic as the
     # vectorized branch — ``min(int(p * N), N - 1)`` so p == 1.0 lands
     # in the last bucket rather than overflowing.
     col = ctx["col"]
@@ -1699,7 +1700,7 @@ def _fact_scalar_text_bucket(parsed: TextBucketSource, ctx: dict):
 
 
 def _fact_scalar_range(parsed: RangeSource, ctx: dict):
-    """0.6-M19 Fix 2: per-cell uniform draw on a scalar fact.
+    """Per-cell uniform draw on a scalar fact.
 
     Mirrors :func:`_fact_vec_range` but emits a single value per cell
     rather than a bulk array. The scalar path's RNG comes through the
@@ -1848,9 +1849,8 @@ def _build_per_period_fact(
 ) -> pd.DataFrame:
     """Per-period fact (no entity axis) — uses the cross-entity mean series.
 
-    Category B Layer 4: the per-metric mean is now a single
-    ``np.nanmean(metrics_3d, axis=0)`` call (shape ``(P, M)``) that replaces
-    the prior per-metric ``np.vstack`` + list comprehension. None of the
+    The per-metric mean is a single
+    ``np.nanmean(metrics_3d, axis=0)`` call (shape ``(P, M)``). None of the
     shipped templates declare a per-period fact; the code path is kept for
     library users that compose one.
     """
@@ -1936,10 +1936,10 @@ def _per_period_static(parsed: StaticSource, ctx: dict):
 
 
 def _per_period_unsupported(parsed: Any, ctx: dict):
-    # F14 (M102): explicit raise instead of silent ``None`` fill. Mission
-    # 100 named this ladder as a silent-dispatch site; an unhandled source
-    # type on a per-period fact column produced a column of None values
-    # with no signal to the user.
+    # Explicit raise instead of silent ``None`` fill. An unhandled
+    # source type on a per-period fact column would otherwise produce
+    # a column of None values with no signal to the user, which this
+    # branch surfaces as a typed error instead.
     col = ctx["col"]
     raise TypeError(
         f"per-period fact column {col.name!r} source "
@@ -2180,11 +2180,11 @@ def _build_proportional_event(
 
     Event-table path: the driver metric must be projected onto a fact
     column. We read entity_ids / date_keys / metric values straight off
-    the already-built fact DataFrame (entity-major from the Layer 4
+    the already-built fact DataFrame (entity-major from the vectorized
     builder), then delegate to ``_emit_proportional_rows`` for the
     counts + column-dispatch pipeline.
 
-    For variable-grain fact tables (0.6-M18) the same downstream
+    For variable-grain fact tables the same downstream
     pipeline runs but the three input arrays come from
     ``entity_metrics`` + per_entity dim PK + dim_date directly — that
     path lives in ``_build_variable_grain_fact``.
@@ -2210,17 +2210,18 @@ def _build_proportional_event(
     fact_date_col_name = fact_date_col[0]
 
     # Per-cell vectors — fact rows are already in entity-major order from the
-    # Layer 4 builder (or the scalar fallback, which also emits in that
+    # vectorized builder (or the scalar fallback, which also emits in that
     # order), so column-reading the fact DataFrame preserves the exact cell
-    # order that the pre-Layer-5 groupby-then-iterrows walk used.
+    # order downstream proportional emission expects.
     entity_ids_arr = fact_df[fact_entity_col_name].to_numpy()
     date_keys_arr = fact_df[fact_date_col_name].to_numpy()
     # Coerce to float64 with NaN for nulls — handles both vectorized fact
     # output (float64) and scalar-fallback output (object with None).
-    # M124: ``to_numpy(dtype=np.float64)`` forces a float container even when
-    # the metric column is integer-typed (count drivers, poisson-distributed
-    # metrics). Without the cast, ``np.isnan`` raises
-    # ``TypeError: ufunc 'isnan' not supported for input types`` on int dtype.
+    # ``to_numpy(dtype=np.float64)`` forces a float container even when
+    # the metric column is integer-typed (count drivers, poisson-
+    # distributed metrics). Without the cast, ``np.isnan`` raises
+    # ``TypeError: ufunc 'isnan' not supported for input types`` on
+    # int dtype.
     values_arr = pd.to_numeric(fact_df[metric_col], errors="coerce").to_numpy(dtype=np.float64)
 
     return _emit_proportional_rows(
@@ -2268,7 +2269,7 @@ def _emit_proportional_rows(
       * ``values_arr`` — the driver metric value at each cell as
         ``float64``. ``NaN`` cells contribute zero rows.
 
-    Category B Layer 5 hybrid:
+    Hybrid deterministic + stochastic column emission:
 
       * **Deterministic** columns (PK, FK to ``dim_date``, FK to
         per_entity dim, ``ThresholdSource`` cells (always ``None`` here),
@@ -2276,9 +2277,8 @@ def _emit_proportional_rows(
         materialized once as numpy arrays via ``np.repeat`` / ``np.tile`` +
         index lookups.
       * **Stochastic** columns (``FakerSource``, sub-entity/reference
-        ``FKSource``): per-row scalar loop in the same cell order as the
-        pre-Layer-5 path, so RNG + faker consumption order is byte-
-        identical.
+        ``FKSource``): per-row scalar loop in cell order, so RNG +
+        faker consumption order is byte-identical.
 
     When there are zero stochastic columns the per-row loop is skipped
     entirely.
@@ -2310,11 +2310,11 @@ def _emit_proportional_rows(
     )
 
     # PK serial: scalar path writes pk_counter+1 starting from 0 → 1..total_rows.
-    # 0.6-M18: variable-grain fact tables (e.g. ``fct_orders``) route through
+    # Variable-grain fact tables (e.g. ``fct_orders``) route through
     # this builder too; strip the ``fct_`` prefix the same way so a fact PK
     # reads ``o-0001`` (orders) rather than ``f-0001``.
     #
-    # 0.6-M19 Fix 8: route the prefix through ``config.pk_prefix_for``
+    # Route the prefix through ``config.pk_prefix_for``
     # so two tables that would otherwise collide on the same first
     # character (e.g. ``fct_orders`` and ``fct_order_items`` both →
     # ``o``) get distinguishable prefixes ("orders" / "order_items").
@@ -2323,7 +2323,7 @@ def _emit_proportional_rows(
 
     # Classify columns. Any FK that points to a non-per_entity, non-dim_date
     # table may draw RNG; FakerSource always advances faker state;
-    # 0.6-M19 Fix 1: PoolSource needs per-row entity lookup so it lands
+    # PoolSource needs per-row entity lookup so it lands
     # in the stochastic loop too.
     def _is_stochastic(col: Column, parsed: Any) -> bool:
         if isinstance(parsed, FakerSource):
@@ -2336,7 +2336,7 @@ def _emit_proportional_rows(
 
     stochastic_cols = {col.name for col, parsed in parsed_cols if _is_stochastic(col, parsed)}
 
-    # 0.6-M19 Fix 1: pre-compute per-column pool lookups keyed by entity
+    # Pre-compute per-column pool lookups keyed by entity
     # PK. ``value_pool`` is keyed by ``Entity.name``; the stochastic loop
     # has the entity PK, so we collapse the indirection up-front (config
     # order matches the unique-PKs-in-entity-major-order convention used
@@ -2360,7 +2360,7 @@ def _emit_proportional_rows(
                 pk: col.value_pool[entity_name_by_pk[pk]] for pk in unique_entity_pks
             }
 
-    # 0.6-M18 Fix 3: pre-compute per-entity index for cross-fact FK
+    # Pre-compute per-entity index for cross-fact FK
     # columns so the stochastic loop draws in O(1) per row. Keyed by
     # column name → dict[entity_pk_value, np.ndarray of parent PK
     # values]. Empty array (or missing key) signals "no parent rows for
@@ -2396,10 +2396,10 @@ def _emit_proportional_rows(
         "per_entity_dims": per_entity_dims,
         "pk_first_char": pk_first_char,
         "pk_width": pk_width,
-        # 0.6-M19 Fix 2: RangeSource handler reads ``rng`` for the bulk
+        # RangeSource handler reads ``rng`` for the bulk
         # uniform / integers draw. Other handlers ignore the key.
         "rng": rng,
-        # 0.6-M19 Fix 6: GeneratedSource timestamp handler reads
+        # GeneratedSource timestamp handler reads
         # ``granularity`` to size the within-period draw range.
         "granularity": config.time_window.granularity,
     }
@@ -2439,7 +2439,7 @@ def _emit_proportional_rows(
                             parsed.kwargs,
                         )
                     elif isinstance(parsed, PoolSource):
-                        # 0.6-M19 Fix 1: per-row draw from the entity's
+                        # Per-row draw from the entity's
                         # pool. ``pool_by_pk_per_col`` was pre-computed
                         # above so the per-row work is one rng draw +
                         # one list index.
@@ -2450,7 +2450,7 @@ def _emit_proportional_rows(
                             pick = 0
                         col_arrays[col.name][row_idx] = _coerce_static(choices[pick], col.dtype)
                     elif isinstance(parsed, FKSource):
-                        # 0.6-M18 Fix 3: cross-fact reference. Same-entity
+                        # Cross-fact reference. Same-entity
                         # filtered draw from the referenced fact's PK
                         # column via pre-computed per-entity index.
                         if col.name in cross_fact_lookups:
@@ -2483,13 +2483,12 @@ def _emit_proportional_rows(
                                     pick = 0
                                 col_arrays[col.name][row_idx] = candidates.iloc[pick][parsed.column]
                                 continue
-                        # 0.6-M19 Fix 3: cross-dim FK on a variable-grain
-                        # fact (e.g. dim_payment_method on fct_orders).
-                        # Pre-fix this fell through to row 0, which
-                        # produced a degenerate join where every fact row
-                        # referenced the same dim row. Uniform draw across
-                        # the parent dim mirrors the per_parent_row child
-                        # builder above (~L2546).
+                        # Cross-dim FK on a variable-grain fact
+                        # (e.g. dim_payment_method on fct_orders).
+                        # Draw uniformly across the parent dim so each
+                        # fact row picks an independent dim row,
+                        # matching the per_parent_row child builder
+                        # above.
                         if rng is not None:
                             pick = int(rng.integers(0, len(parent)))
                         else:
@@ -2511,7 +2510,7 @@ def _build_variable_grain_fact(
     fake: Faker,
     rng: np.random.Generator,
 ) -> pd.DataFrame:
-    """0.6-M18: variable-grain fact table builder.
+    """Variable-grain fact table builder.
 
     Unlike events (which read driver values off an already-built fact),
     variable-grain facts read directly from the metric layer
@@ -2640,7 +2639,7 @@ def _prop_evt_generated(parsed: GeneratedSource, ctx: dict):
     dim_date = ctx["dim_date"]
     event_date_idx = ctx["event_date_idx"]
     if provider == "timestamp":
-        # 0.6-M19 Fix 6: distribute timestamps uniformly within each
+        # Distribute timestamps uniformly within each
         # period instead of anchoring to the period start. Event and
         # variable-grain fact rows now span the full month / week /
         # day they belong to. Per_entity_per_period and per_period
@@ -2670,7 +2669,7 @@ def _prop_evt_derived(parsed: DerivedSource, ctx: dict):
         return ctx["event_entity_ids"]
     if parsed.field == "date_key":
         return ctx["event_date_keys"]
-    # F14 (M102): explicit raise on unrecognised derived field.
+    # Explicit raise on unrecognised derived field.
     raise ValueError(
         f"event column {col.name!r} derived field "
         f"{parsed.field!r} is not supported on event tables; "
@@ -2679,7 +2678,7 @@ def _prop_evt_derived(parsed: DerivedSource, ctx: dict):
 
 
 def _prop_evt_range(parsed: RangeSource, ctx: dict):
-    """0.6-M19 Fix 2: bulk per-row uniform draw on a proportional /
+    """Bulk per-row uniform draw on a proportional /
     variable-grain event row builder.
 
     Same shape as :func:`_fact_vec_range` but consumed by the cell-
@@ -2703,7 +2702,7 @@ def _prop_evt_range(parsed: RangeSource, ctx: dict):
 
 
 def _prop_evt_unsupported(parsed: Any, ctx: dict):
-    # F14 (M102): explicit raise on unhandled source type.
+    # Explicit raise on unhandled source type.
     col = ctx["col"]
     tbl = ctx["tbl"]
     raise TypeError(
@@ -2747,7 +2746,7 @@ COLUMN_DISPATCH.register_unsupported(
 )
 
 
-# --- Per-parent-row child fact builder (0.6-M18) -----------------------------
+# --- Per-parent-row child fact builder ---------------------------------------
 
 
 def _build_per_parent_row_fact(
@@ -2810,7 +2809,7 @@ def _build_per_parent_row_fact(
     if len(parent_pk_cols) != 1:
         raise ValueError(
             f"per_parent_row child {tbl.name!r} parent {parent_name!r} "
-            f"has composite primary_key {parent_pk_cols!r}; M18 supports "
+            f"has composite primary_key {parent_pk_cols!r}; per-parent-row supports "
             f"single-column parent PKs only"
         )
     parent_pk_col = parent_pk_cols[0]
@@ -2859,7 +2858,7 @@ def _build_per_parent_row_fact(
             count=total_rows,
         )
 
-    # 0.6-M19 Fix 8: route through ``config.pk_prefix_for`` so a
+    # Route through ``config.pk_prefix_for`` so a
     # per_parent_row child fact whose first character collides with
     # another sequential-PK table gets a distinguishable prefix
     # (e.g. ``fct_order_items`` → ``order_items`` instead of ``o``).
@@ -2869,7 +2868,7 @@ def _build_per_parent_row_fact(
     col_arrays: dict[str, np.ndarray] = {}
     parsed_cols = [(col, parse_source(col.source)) for col in tbl.columns]
 
-    # 0.6-M18: auto-synthesize the parent FK column FIRST in column
+    # Auto-synthesize the parent FK column FIRST in column
     # order (bridge convention). User-declared columns follow in their
     # declared order. Validator at config-load time rejects an explicit
     # ``ref.fct_<parent>`` column on the child, so there's no collision
@@ -2948,7 +2947,7 @@ def _build_per_parent_row_fact(
                         f"generated:timestamp but parent has no "
                         f"dim_date FK to derive period dates from"
                     )
-                # 0.6-M19 Fix 6: distribute child timestamps uniformly
+                # Distribute child timestamps uniformly
                 # across each parent row's period. Per-parent-row
                 # children are variable-grain per the mission spec.
                 col_arrays[col.name] = _within_period_timestamps_for_indices(
@@ -2978,7 +2977,7 @@ def _build_per_parent_row_fact(
                 dtype=object,
             )
         elif isinstance(parsed, RangeSource):
-            # 0.6-M19 Fix 2: bulk uniform draw, integer or float per
+            # Bulk uniform draw, integer or float per
             # column dtype. Independent of trajectory and parent row
             # — same draw shape as the per_parent_row cross-dim FK
             # above.
@@ -2989,7 +2988,7 @@ def _build_per_parent_row_fact(
             else:
                 col_arrays[col.name] = rng.uniform(parsed.min, parsed.max, size=total_rows)
         elif isinstance(parsed, PoolSource):
-            # 0.6-M19 Fix 1: per-row pool draw on a child fact. The
+            # Per-row pool draw on a child fact. The
             # child inherits its parent's entity, so ``entity_repeated``
             # gives the entity PK per row; map back to ``Entity.name``
             # to index ``value_pool``.
@@ -3164,7 +3163,7 @@ def _resolve_event_row(
 def _evt_row_pk(parsed: PKSource, ctx: dict):
     tbl = ctx["tbl"]
     width = ctx["width"]
-    # 0.6-M19 Fix 8: resolve via config so same-first-char tables
+    # Resolve via config so same-first-char tables
     # (e.g. ``evt_login`` + ``evt_logout``) get distinguishable PKs.
     prefix = ctx["config"].pk_prefix_for(tbl.name)
     return f"{prefix}-{ctx['pk_counter'] + 1:0{width}d}"
@@ -3210,7 +3209,7 @@ def _evt_row_threshold(parsed: ThresholdSource, ctx: dict):
 def _evt_row_generated(parsed: GeneratedSource, ctx: dict):
     date_idx = ctx["date_idx"]
     if parsed.provider == "timestamp" and date_idx is not None:
-        # 0.6-M19 Fix 6: distribute the threshold-event timestamp
+        # Distribute the threshold-event timestamp
         # uniformly within the period anchored at ``date_idx`` rather
         # than emitting the period anchor itself. The fact-row's date
         # is the period anchor by construction (per_entity_per_period
@@ -3250,7 +3249,7 @@ def _evt_row_derived(parsed: DerivedSource, ctx: dict):
 
 
 def _evt_row_range(parsed: RangeSource, ctx: dict):
-    """0.6-M19 Fix 2: per-cell uniform draw on a threshold-event row."""
+    """Per-cell uniform draw on a threshold-event row."""
     col = ctx["col"]
     rng = ctx["rng"]
     if rng is None:
@@ -3265,7 +3264,7 @@ def _evt_row_range(parsed: RangeSource, ctx: dict):
 
 
 def _evt_row_pool(parsed: PoolSource, ctx: dict):
-    """0.6-M19 Fix 1: per-row pool draw on a threshold-event row.
+    """Per-row pool draw on a threshold-event row.
 
     Threshold events emit at most one row per entity, so the per-row
     entity_name lookup is one pass over the per_entity dim. Performance
@@ -3302,8 +3301,8 @@ def _evt_row_pool(parsed: PoolSource, ctx: dict):
 
 
 def _evt_row_unsupported(parsed: Any, ctx: dict):
-    # The pre-M127b ladder fell through to ``None`` for any source type
-    # outside the seven explicit branches; this preserves that contract.
+    # Any source type outside the seven explicit branches resolves to
+    # ``None``; the dispatcher's fall-through preserves this contract.
     return None
 
 
@@ -3591,7 +3590,7 @@ def assign_stages(
     return out
 
 
-# --- SCD Type 2 (M106) -------------------------------------------------------
+# --- SCD Type 2 --------------------------------------------------------------
 #
 # SCD machinery is split into three contracts so the trajectory-first
 # invariant stays load-bearing across the pipeline:
@@ -3976,7 +3975,7 @@ def attach_dim_row_id_to_facts(
     ``company_id``) is left intact so existing groupby and stage-
     assignment paths keep working — ``dim_row_id`` is purely additive.
 
-    V1 contract: a fact/event table may FK into at most one SCD dim
+    Contract: a fact/event table may FK into at most one SCD dim
     (PlotsimConfig validation ensures this is feasible by capping each
     dim at one SCD column; this helper enforces it on the fact side
     so a future schema change doesn't quietly produce ambiguous joins).
@@ -4056,7 +4055,7 @@ def attach_dim_row_id_to_facts(
     return out
 
 
-# --- Bridge tables (M107) ----------------------------------------------------
+# --- Bridge tables -----------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -4487,7 +4486,7 @@ def _apply_cdc_audit_columns(
     fact_tables: dict[str, pd.DataFrame],
     dim_tables: dict[str, pd.DataFrame],
 ) -> dict[str, pd.DataFrame]:
-    """0.6-M9c: emit ``_inserted_at`` / ``_updated_at`` / ``_op`` audit
+    """Emit ``_inserted_at`` / ``_updated_at`` / ``_op`` audit
     columns on every fact table whose ``Table.cdc`` is True.
 
     Resolves the ISO period string for each row via the row's
@@ -4515,12 +4514,13 @@ def _apply_cdc_audit_columns(
     for name, df in fact_tables.items():
         if name not in cdc_facts:
             continue
-        # 0.6-M19 Fix 4: resolve the local date-FK column by source
+        # Resolve the local date-FK column by source
         # target, not the literal name ``date_key``. A fact may name
         # its date-FK column ``order_date`` / ``billing_period`` /
         # whatever — what matters is that the FK target is
-        # ``dim_date.date_key``. Pre-fix, any rename silently broke
-        # CDC by skipping the audit-column augmentation.
+        # ``dim_date.date_key``. Resolving by FK target ensures a
+        # rename of the local date column does not skip the
+        # audit-column augmentation.
         tbl = tables_by_name.get(name)
         date_fk = _find_date_fk_column(tbl) if tbl is not None else None
         date_col = date_fk[0] if date_fk is not None else "date_key"
@@ -4549,11 +4549,11 @@ def _build_phase_cholesky(
     *,
     phase_label: str,
 ) -> tuple[np.ndarray, np.ndarray, Optional[list[dict]]]:
-    """0.6-M11: build one Cholesky factor for a single phase's correlations.
+    """Build one Cholesky factor for a single phase's correlations.
 
-    Encapsulates the M120 compensation + M111 Higham projection +
-    decomposition that pre-M11 lived inline at the orchestrator's
-    Cholesky-build site. Called once per (baseline + each configured
+    Encapsulates the trajectory-aware compensation pre-pass, the
+    Higham nearest-PD projection, and the Cholesky decomposition for
+    a single phase. Called once per (baseline + each configured
     phase) so each phase produces its own factor while sharing the
     matrix-assembly / compensation / projection flow.
 
@@ -4567,8 +4567,8 @@ def _build_phase_cholesky(
     """
     mat = _build_correlation_matrix(sorted_metrics, correlations)
     compensation_records: Optional[list[dict]] = None
-    # M120: trajectory-aware pre-compensation. The metric cap mirrors the
-    # mission spec — above 20 metrics the additive decomposition is too
+    # Trajectory-aware pre-compensation. The metric cap mirrors the
+    # cap built into the compensation pre-pass — above 20 metrics the additive decomposition is too
     # noisy to satisfy the sign-match floor, so emit a warning and fall
     # through to the legacy direct-copula path.
     if config.compensate_correlations:
@@ -4605,24 +4605,24 @@ def _build_phase_cholesky(
                 compensation_records,
             )
             if warning_text:
-                # 0.6-M11: prefix multi-phase warnings with the phase label
-                # so the operator can attribute compensation reports to the
-                # right window. Baseline emits unchanged text for backward
-                # compatibility with pre-M11 warning-parsing consumers.
+                # Prefix multi-phase warnings with the phase label so
+                # the operator can attribute compensation reports to
+                # the right window. The baseline phase emits the
+                # warning text without a prefix so single-phase
+                # warning-parsing consumers see unchanged output.
                 if phase_label != "baseline":
                     warning_text = f"{phase_label}: {warning_text}"
                 warnings.warn(warning_text, UserWarning, stacklevel=2)
 
-    # M111: project to nearest PD if needed. The load-time validator on
-    # PlotsimConfig already projected and warned the user, but it built
-    # the matrix in declaration order while this hoist uses toposort
-    # order — so re-project deterministically here rather than thread
-    # an order-aware permutation through the engine. PD inputs pass
-    # through unchanged (byte-identical to pre-M111 for every config
-    # whose user-specified matrix is already PD). Under M120 this also
-    # absorbs the compensated matrix when pre-compensation pushed it
-    # off the PD cone (compensation alters off-diagonals — Higham
-    # restores PD without un-doing the compensation).
+    # Higham nearest-PD projection if needed. The load-time validator
+    # on PlotsimConfig already projected and warned the user, but it
+    # built the matrix in declaration order while this hoist uses
+    # toposort order — so re-project deterministically here rather
+    # than thread an order-aware permutation through the engine. PD
+    # inputs pass through unchanged. When the trajectory-aware
+    # compensation pre-pass pushes the matrix off the PD cone (the
+    # pre-pass alters off-diagonals), this projection restores PD
+    # without un-doing the compensation.
     from plotsim.metrics import project_correlation_matrix
 
     projected_mat, _projection_used, _used_fallback = project_correlation_matrix(mat)
@@ -4690,16 +4690,16 @@ def generate_tables_with_state(
     n_periods = len(dim_tables["dim_date"])
     trajectories = compute_all_trajectories(config, n_periods)
 
-    # M106: SCD Type 2 dim expansion runs after dimensions and trajectories
+    # SCD Type 2 dim expansion runs after dimensions and trajectories
     # are built but BEFORE fact construction. Order matters: fact builders
     # use dim DataFrames to resolve PK FKs, and the SCD-expanded dim has a
     # different row count and adds the dim_row_id column the fact-side
     # ``attach_dim_row_id_to_facts`` step references afterwards. Configs
     # without any SCD columns get ``SCDState(dims={})`` and the helper is a
-    # no-op, so the V1 templates that haven't opted in pay zero cost.
+    # no-op, so templates that haven't opted in pay zero cost.
     dim_tables, scd_state = expand_scd_dims(config, dim_tables, trajectories)
 
-    # Category B Layer 3 (SEC-08): hoist the Cholesky factor out of the
+    # Hoist the Cholesky factor out of the
     # per-(cohort, period) hot loop. The correlation matrix is config-
     # invariant across each phase window (depends only on metric name
     # order and the active correlation list), so computing L once per
@@ -4708,26 +4708,23 @@ def generate_tables_with_state(
     # ever surfaces an error here it means an external caller bypassed
     # ``validate_correlation_psd``.
     #
-    # F-06 / 0.4.0: every L must be indexed in the same order the
+    # Index invariant: ``L`` must be indexed in the same order the
     # downstream ``apply_correlations`` sees its z vector.
     # ``generate_entity_metrics`` runs ``_toposort_metrics`` on the
     # incoming list before calling ``generate_metrics_for_period``,
     # which passes the toposorted effective metrics to
-    # ``apply_correlations``. Pre-F-06 this hoist built L on the
-    # declaration-order list, so any config with ``causal_lag`` (which
-    # reshuffles metric positions) delivered each configured correlation
-    # to whichever metric pair happened to live at those index positions
-    # in the toposorted list — the wrong pair unless both swapped
-    # symmetrically. Building L in toposort order here restores the
-    # invariant "``L`` is indexed by the metric list passed downstream".
+    # ``apply_correlations``. Building L in toposort order here keeps
+    # the index invariant under ``causal_lag``, which reshuffles
+    # metric positions and would otherwise deliver each configured
+    # correlation to the wrong metric pair.
     #
-    # 0.6-M11: ``cholesky_by_period`` is a length-``n_periods`` list
+    # ``cholesky_by_period`` is a length-``n_periods`` list
     # whose entry at ``t`` is the Cholesky factor active at period ``t``
     # — the baseline factor when no phase covers ``t``, or the matching
     # phase factor otherwise. For configs without ``correlation_phases``
     # every entry is the same baseline factor (a list of references, no
-    # copy), so the engine threads it identically to the pre-M11
-    # single-Cholesky path: byte-identical output by construction.
+    # copy), so the engine threads a single-Cholesky list when no
+    # phases are configured.
     cholesky_by_period: Optional[list[np.ndarray]] = None
     cholesky_L: Optional[np.ndarray] = None  # legacy alias for direct callers
     if config.correlations:
@@ -4741,7 +4738,7 @@ def generate_tables_with_state(
         )
         cholesky_L = L_baseline
 
-        # 0.6-M5: stash the baseline projected matrix + toposorted order
+        # Stash the baseline projected matrix + toposorted order
         # so ``plotsim.manifest.build_manifest`` can surface
         # ``manifest.correlations`` for baseline pairs. Per-phase
         # analogues land on ``_phase_projected_correlation_matrices``.
@@ -4750,7 +4747,7 @@ def generate_tables_with_state(
         if baseline_compensation_records is not None:
             config._correlation_compensations = baseline_compensation_records
 
-        # 0.6-M11: per-phase Cholesky factors. Each phase reuses the
+        # Per-phase Cholesky factors. Each phase reuses the
         # same metric set + toposort order as the baseline, so the
         # downstream z-vector index stays aligned regardless of which
         # phase is active at a given period.
@@ -4800,10 +4797,10 @@ def generate_tables_with_state(
     # before. Configs with empty ``bridges`` skip the bridge call entirely;
     # they still benefit from the single computation.
     #
-    # M127b: the copula flip removed the bypass machinery the manifest's
-    # ``bypass_fallback_counts`` field reported on. The field is kept as
-    # an empty dict for backward-compat with old manifest readers (it is
-    # always populated, never ``None``); nothing populates it.
+    # The copula path does not use bypass-fallback machinery, so the
+    # manifest's ``bypass_fallback_counts`` field is always an empty
+    # dict. It remains populated (never ``None``) so manifest readers
+    # that key on the field continue to load.
     n_periods = len(dim_tables["dim_date"])
     entity_metrics = _compute_entity_metrics(
         config,
@@ -4824,8 +4821,8 @@ def generate_tables_with_state(
         cholesky_by_period=cholesky_by_period,
         entity_metrics=entity_metrics,
     )
-    # M106: append ``dim_row_id`` BEFORE ``assign_stages`` so the output
-    # column ordering invariant "stage column appended last" still holds —
+    # Append ``dim_row_id`` BEFORE ``assign_stages`` so the output
+    # column ordering invariant "stage column appended last" holds —
     # ``output._ordered_columns`` ranks unmodelled columns by DataFrame
     # insertion order, and putting dim_row_id first keeps stage at the
     # tail. The helper is a no-op when ``scd_state.is_empty``.
@@ -4836,7 +4833,7 @@ def generate_tables_with_state(
         scd_state,
     )
     fact_tables = assign_stages(config, fact_tables)
-    # 0.6-M9c: emit CDC audit columns on every ``cdc=True`` fact table.
+    # Emit CDC audit columns on every ``cdc=True`` fact table.
     # Runs AFTER ``assign_stages`` so the audit columns sit at the tail
     # of the column order (matches the existing append-at-end convention
     # for engine-added columns like ``stage`` and ``dim_row_id``).
@@ -4849,7 +4846,7 @@ def generate_tables_with_state(
         scd_state,
     )
 
-    # M107: bridge tables run after fact/event construction so they see the
+    # Bridge tables run after fact/event construction so they see the
     # final SCD-expanded dim DataFrames and the same entity_metrics dict the
     # facts were built from. Bridges are static (non-temporal) so they slot
     # into the table dict alongside dims/facts/events without changing the

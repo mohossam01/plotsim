@@ -1,4 +1,4 @@
-"""Tests for 0.6-M16c SQL dump output.
+"""Tests for SQL dump output.
 
 When ``output.format == "sql"`` is set on a config, every fact / dim /
 event / bridge table is written to a single ``data.sql`` file with
@@ -372,8 +372,8 @@ class TestSidecarBlocks:
 
     def test_wide_tables_emit_as_trailing_blocks(self, tmp_path):
         cfg = _saas_sql_config(tmp_path, dialect="sqlite")
-        # saas template already has denormalized=True per the PR #35
-        # template-feature broadening; assert that the wide block lands
+        # saas template already has denormalized=True per the
+        # template feature set; assert that the wide block lands
         # in data.sql for all three fact tables.
         tables = _tables_for(cfg)
         with warnings.catch_warnings():
@@ -439,7 +439,7 @@ class TestForeignKeys:
 
 
 class TestInsertBatching:
-    """INSERT statements batch ~100 rows per statement (mission spec).
+    """INSERT statements batch ~100 rows per statement.
     Each statement emits ``INSERT INTO "x" (...) VALUES`` once,
     followed by comma-separated row tuples."""
 
@@ -476,7 +476,7 @@ class TestEntityFeaturesRejection:
             PlotsimConfig.model_validate(payload)
 
     def test_entity_features_plus_csv_still_allowed(self):
-        """Regression guard: the new gate only fires under sql; CSV
+        """Regression guard: the format gate only fires under sql; CSV
         and the other formats continue to support entity_features."""
         cfg = create_from_yaml(ROOT / "tests" / "configs" / "saas_template.yaml")
         payload = cfg.model_dump()
@@ -516,8 +516,8 @@ class TestFormatLiteral:
     def test_non_default_dialect_with_non_sql_format_rejected(self):
         # Mirror of ``_partition_by_requires_parquet``: ``sql_dialect``
         # is only consumed when emitting the SQL dump. Pairing
-        # ``mysql`` / ``sqlite`` with a non-sql format used to be
-        # silently ignored — now rejected at load.
+        # ``mysql`` / ``sqlite`` with a non-sql format is
+        # rejected at load — keeps misconfigurations from silently shipping.
         for fmt in ("csv", "parquet", "jsonl"):
             for d in ("mysql", "sqlite"):
                 with pytest.raises(Exception, match="sql_dialect"):
@@ -545,8 +545,8 @@ class TestBuilderPassthrough:
     """``create(output="sql")`` shorthand and the dict form both
     resolve to ``PlotsimConfig.output.format == "sql"``. The
     ``sql_dialect`` field plumbs through ``OutputInput`` ->
-    ``OutputConfig`` (interpreter passthrough — same pattern as
-    M16a's ``partition_by``)."""
+    ``OutputConfig`` (interpreter passthrough — same pattern as the
+    ``partition_by`` field)."""
 
     def test_builder_shorthand_sql(self):
         with warnings.catch_warnings():

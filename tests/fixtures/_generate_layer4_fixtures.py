@@ -1,7 +1,7 @@
-"""Regenerate Layer 4/5 reference fixtures.
+"""Regenerate fact and event reference fixtures.
 
-Run this BEFORE landing the Category B Layer 4 (fact vectorization) and Layer 5
-(event vectorization) changes — the CSVs it writes are the byte-identical
+Run this BEFORE landing fact vectorization or event vectorization
+changes — the CSVs it writes are the byte-identical
 ground truth that `tests/test_tables.py::test_layer4_reference_fixtures_match`
 compares against after vectorization.
 

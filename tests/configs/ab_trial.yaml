@@ -4,15 +4,15 @@
 #
 #  Showcase template for the full M8 feature set:
 #
-#    * Cold-start entities (mission 0.6-M8a) — segments declare
+#    * Cold-start entities — segments declare
 #      explicit ``Entity.start_period`` via the arrival distribution
 #      below. Late-arriving cohorts have NaN-filled trajectory
 #      prefix and zero fact rows pre-arrival.
-#    * Segment proportion drift (mission 0.6-M8b) — the
+#    * Segment proportion drift — the
 #      ``arrival`` field on each segment shapes how the cohort
 #      arrives across the time window. Different shapes per
 #      segment model heterogeneous acquisition channels.
-#    * Treatment / control (mission 0.6-M8c) — half of the
+#    * Treatment / control — half of the
 #      ``trial_users`` segment is randomly assigned to a
 #      "new_onboarding" treatment that lifts engagement by
 #      0.6 log-odds (~ +14% effective position) starting at

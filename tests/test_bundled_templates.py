@@ -1,7 +1,7 @@
-"""M112 — Bundled-template overhaul tests.
+"""Bundled-template coverage tests.
 
-Covers every Acceptance Criteria checkbox from
-``project/missions/mission-112-template-overhaul.md`` that's expressible
+Covers every behaviour the bundled domain templates promise that is
+expressible
 as Python:
 
   * Validation: ``plotsim validate --config-only`` passes on each of
@@ -10,10 +10,10 @@ as Python:
     output directory contains every declared table (dims, facts,
     events, bridges, plus ``config.yaml``, ``validation_report.txt``,
     ``manifest.json``).
-  * Education upgrade: ``dim_student`` carries ``academic_standing``
+  * Education template: ``dim_student`` carries ``academic_standing``
     plus the four SCD bookkeeping columns (``dim_row_id``,
     ``valid_from``, ``valid_to``, ``is_current``); ``fct_engagement``
-    has the M102 ``stage`` column from the new ``dropout_risk``
+    has the ``stage`` column from the ``dropout_risk``
     sequence.
   * Hygiene: no domain template contains ``entity_features``,
     ``holdout``, or ``quality`` — neither active nor commented.

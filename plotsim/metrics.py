@@ -72,7 +72,7 @@ _CENTER_EPS = 1e-9
 # Clamp Gaussian residuals before pushing them through Φ in the copula's
 # ppf path. ``Φ(corr_z)`` near 0 or 1 propagates ±∞ into ``dist.ppf`` for
 # bounded-support families (beta/poisson). 1e-10 in *uniform* space is the
-# previous M127a value; the same tightness is preserved in Gaussian space
+# tightness inherited from the historical uniform-space clamp and preserved in Gaussian space
 # by clipping ``corr_z`` to ``[Φ⁻¹(_CDF_CLAMP), Φ⁻¹(1 - _CDF_CLAMP)]``.
 _CDF_CLAMP = 1e-10
 _GAUSSIAN_CLAMP_LO = float(sp_norm.ppf(_CDF_CLAMP))
@@ -148,14 +148,14 @@ def sample_single_metric(
 def _get_scipy_dist(metric: Metric, center: float):
     """Return a scipy.stats frozen distribution matching ``sample_single_metric``.
 
-    M127b: kept as a backward-compatibility shim so verification tests
+    Backward-compatibility shim so verification tests
     (``tests/test_internal_verification.py``) can run KS / round-trip
     checks against the marginal CDF/PPF without coupling to the new
     distribution registry. Production code paths no longer depend on
     this helper — the new copula draws Gaussians and pushes them through
     the registry's ``direct_transform`` or ``ppf_batch`` directly.
 
-    Returns ``None`` for degenerate centers, mirroring the pre-M127b
+    Returns ``None`` for degenerate centers, mirroring the historical
     contract (``lognorm`` ``center <= _CENTER_EPS``, ``gamma`` shape ≤ 0
     or center ≤ 0, ``poisson`` λ ≤ ``_CENTER_EPS``, ``normal`` σ ≤ 0,
     ``weibull`` shape ≤ 0 or center ≤ 0).
@@ -242,7 +242,7 @@ def _build_correlation_matrix(
 
     The matrix depends only on metric name ORDER and the correlation pairs —
     not on trajectory, archetype, cohort, lag state, or any runtime value.
-    Category B Layer 3 hoists the Cholesky factor to the top of
+    The orchestrator hoists the Cholesky factor to the top of
     ``generate_tables`` using this helper; fallback callers inside
     ``apply_correlations`` use the same helper so the math stays in one place.
     """
@@ -259,7 +259,7 @@ def _build_correlation_matrix(
     return mat
 
 
-# --- Higham nearest-PD projection (M111) ------------------------------------
+# --- Higham nearest-PD projection ------------------------------------------
 
 # Threshold below which a per-pair adjustment is treated as numerical noise
 # rather than a real change. Higham at convergence can drift cells by ~1e-15
@@ -492,7 +492,7 @@ def apply_correlations(
 ) -> dict[str, Optional[float]]:
     """Generate copula-correlated marginal draws for every metric at one cell.
 
-    M127b copula reformulation. The pipeline is now:
+    Copula reformulation. The pipeline:
 
         1. ``z = rng.standard_normal(M)`` — one fresh Gaussian per metric.
         2. ``corr_z = L @ z`` — push through the Cholesky factor of the
@@ -505,7 +505,7 @@ def apply_correlations(
            Otherwise (beta, poisson, gamma, weibull) push through
            ``Φ`` and call ``family.ppf_batch`` for the marginal value.
 
-    The previous ``draw → CDF → Φ⁻¹ → L @ → Φ → ppf`` round-trip is gone;
+    The legacy ``draw → CDF → Φ⁻¹ → L @ → Φ → ppf`` round-trip is absent here;
     so are the bypass mechanism (independent-draw passthrough at degenerate
     centers), the per-row scalar fallback in the batch path, and the
     submatrix-Cholesky path that handled bypass slots. Degenerate centers
@@ -536,7 +536,7 @@ def apply_correlations(
 
     if rng is None:
         raise ValueError(
-            "apply_correlations requires `rng` after the M127b copula flip; "
+            "apply_correlations requires `rng` under the copula path; "
             "the new pipeline draws standard Gaussians from `rng` rather than "
             "round-tripping the caller-supplied `independent` values"
         )
@@ -550,7 +550,7 @@ def apply_correlations(
         L = cholesky_L
     else:
         mat = _build_correlation_matrix(metrics, correlations)
-        # M111: project to nearest PD if the matrix isn't already. PD inputs
+        # Higham: project to nearest PD if the matrix isn't already. PD inputs
         # pass through unchanged; non-PD inputs (only reachable when the
         # load-time PlotsimConfig validator was bypassed) get auto-corrected.
         projected, _used, _fallback = project_correlation_matrix(mat)
@@ -619,7 +619,7 @@ def apply_correlations(
     return out
 
 
-# --- M120: trajectory-aware correlation pre-compensation --------------------
+# --- Trajectory-aware correlation pre-compensation --------------------------
 
 # Above this metric count the additive trajectory + copula decomposition gets
 # noisy enough that the realized table-wide Pearson signs flip on enough pairs
@@ -939,7 +939,7 @@ def _format_correlation_compensation_warning(records: list[dict]) -> str:
 
 
 def _apply_logit_shift(p: float, log_odds_shift: float) -> float:
-    """0.6-M8c: shift a position ``p`` in [0, 1] by ``log_odds_shift`` units
+    """Shift a position ``p`` in [0, 1] by ``log_odds_shift`` units
     in logit space.
 
     Mathematically: ``sigmoid(logit(p) + log_odds_shift)``. A positive
@@ -1018,21 +1018,21 @@ def _compute_effective_position(
     configured, ``period_index < lag_periods``, the lag buffer is
     ``None``, or the driver isn't in the buffer / has too short a history.
 
-    0.6-M8c: ``treatment_shift`` is applied LAST — after the lag blend,
+    Treatment shift: ``treatment_shift`` is applied LAST — after the lag blend,
     just before return, on every fall-through path. Default ``0.0`` is
-    the control-arm and pre-treatment contract: byte-identical pre-M8c
+    the control-arm and pre-treatment contract: the historical lane runs byte-identically modulo the shift,
     output. The caller (``generate_metrics_for_period``) decides whether
     treatment is active for the (entity, period) pair and passes either
     ``entity.treatment_lift_log_odds`` (when active) or ``0.0``.
 
-    0.6-M9b: when ``causal_lag.decay`` is True, ``driver_past`` becomes a
+    Adstock decay window: when ``causal_lag.decay`` is True, ``driver_past`` becomes a
     NaN-tolerant weighted sum over the buffer slice
     ``[period_index - lag - decay_window + 1, period_index - lag]`` with
     weights from ``_decay_weights(decay_window, decay_kernel)``. NaN
     cells (cold-start fallback) drop out and the surviving weights are
     renormalised; an all-NaN slice falls through to the unmodified
     current position, matching the single-read fallback. ``decay=False``
-    is byte-identical to the pre-M9b single-read path.
+    is byte-identical to the single-read default path.
     """
     eff = current_position
     if metric.causal_lag is not None:
@@ -1043,7 +1043,7 @@ def _compute_effective_position(
             if driver_history is not None and len(driver_history) >= period_index - lag + 1:
                 cl = metric.causal_lag
                 if cl.decay and cl.decay_window is not None:
-                    # 0.6-M9b: NaN-tolerant weighted sum over the buffer
+                    # Decay-window branch: NaN-tolerant weighted sum over the buffer
                     # slice. ``s=0`` is the most-recent cell at
                     # ``period_index - lag``; ``s=window-1`` is the oldest
                     # at ``period_index - lag - window + 1`` (clipped at 0).
@@ -1074,7 +1074,7 @@ def _compute_effective_position(
                             eff = current_position * (1.0 - w) + driver_past_val * w
                 else:
                     driver_past = driver_history[period_index - lag]
-                    # 0.6-M8a: cold-start periods append NaN to the buffer (so the
+                    # Cold-start handling: cold-start periods append NaN to the buffer (so the
                     # buffer stays period-index-aligned for lag lookups); a NaN
                     # driver_past means the driver wasn't yet active at
                     # ``period_index - lag``. Same fallback as "driver not in
@@ -1082,7 +1082,7 @@ def _compute_effective_position(
                     if not (isinstance(driver_past, float) and np.isnan(driver_past)):
                         w = cl.blend_weight
                         eff = current_position * (1.0 - w) + driver_past * w
-    # 0.6-M8c: treatment shift in logit space. The early-return paths
+    # Treatment shift in logit space. The early-return paths
     # above all collapsed into a single ``eff`` so the shift now applies
     # uniformly regardless of which lag fallback fired.
     if treatment_shift != 0.0:
@@ -1109,19 +1109,19 @@ def apply_noise(
     value_range clamping happens in the caller, AFTER noise, so outliers that
     escape the range get clipped appropriately.
 
-    0.6-M22: when ``noise.scale_with_trajectory`` is True AND
+    Heteroscedastic mode: when ``noise.scale_with_trajectory`` is True AND
     ``trajectory_position`` is provided, the gaussian standard deviation is
     ``noise.gaussian_sigma * trajectory_position`` (replacing the ``abs(v)``
     factor). Position-zero cells receive zero gaussian noise. Outlier and
     MCAR branches are unchanged regardless of the flag.
 
-    0.6-M23: ``noise.noise_family`` selects the additive-jitter distribution:
+    Noise-family dispatch: ``noise.noise_family`` selects the additive-jitter distribution:
     ``"gaussian"`` (default; ``rng.normal``), ``"student_t"`` (``rng.standard_t``
     times the resolved scale; requires ``degrees_of_freedom``), or ``"laplace"``
     (``rng.laplace``). Family dispatch is orthogonal to ``scale_with_trajectory``
     — the resolved ``scale`` is identical regardless of family. The gaussian
     lane preserves the historical ``rng.normal(loc=0.0, scale=scale)`` call
-    byte-for-byte; default-family configs see no RNG-consumption change.
+    byte-for-byte; default-family configs consume RNG identically to the gaussian-only lane.
     """
     v = value
     if noise.gaussian_sigma > 0.0:
@@ -1268,10 +1268,10 @@ def generate_metrics_for_period(
         7. apply noise (if noise config given): gaussian → outlier → MCAR
         8. clamp to value_range, round poisson to int
 
-    M24: ``treatment_target_metric`` gates the per-metric shift. When
+    Per-metric mode: ``treatment_target_metric`` gates the per-metric shift. When
     ``None`` (default) every metric in the loop sees the caller's
-    ``treatment_shift`` — the pre-M24 trajectory-wide behaviour, byte-
-    identical to before. When set to a metric name, only that metric's
+    ``treatment_shift`` — the trajectory-wide behaviour applies, byte-
+    identical across every metric. When set to a metric name, only that metric's
     ``_compute_effective_position`` call receives the shift; every other
     metric in the same period sees ``0.0`` and is byte-identical to its
     control-arm draw. The validator
@@ -1320,7 +1320,7 @@ def generate_metrics_for_period(
                     if vr.max is not None and center > vr.max:
                         center = vr.max
         centers[em.name] = center
-        # M127b: per-metric ``sample_single_metric`` only runs on the
+        # Copula path: per-metric ``sample_single_metric`` only runs on the
         # no-correlations path. With correlations, the new copula draws
         # one batched ``rng.standard_normal(M)`` inside ``apply_correlations``
         # and pushes it through the family transforms — calling the per-
@@ -1407,10 +1407,10 @@ def generate_entity_metrics(
     lag_buffer: dict[str, list[float]] = {m.name: [] for m in sorted_metrics}
     collected: dict[str, list] = {m.name: [] for m in sorted_metrics}
 
-    # 0.6-M8c: pre-resolve the per-period treatment shift. None or 0.0
+    # Pre-resolve the per-period treatment shift. None or 0.0
     # produces a flat-zero array — every per-period call sees
     # ``treatment_shift=0.0`` and ``_compute_effective_position``'s
-    # short-circuit fires (byte-identical pre-M8c output for entities
+    # short-circuit fires (byte-identical to the no-shift lane for entities
     # with no treatment fields set). When set, the shift only applies
     # for periods ``>= treatment_start_period``; pre-treatment periods
     # see 0.0 so the AC "pre-treatment baseline is identical across
@@ -1423,7 +1423,7 @@ def generate_entity_metrics(
 
     for t in range(n_periods):
         pos = float(trajectory[t])
-        # 0.6-M8a: NaN trajectory position = cold-start period (entity not
+        # NaN trajectory position = cold-start period (entity not
         # yet active). Skip metric generation entirely — emit ``None`` for
         # every metric. We still append NaN to ``lag_buffer`` for every
         # metric so the buffer stays period-index-aligned (downstream lag
@@ -1433,7 +1433,7 @@ def generate_entity_metrics(
         # "driver not in buffer" / "history too short". No RNG draws happen
         # at NaN periods, so a given entity's RNG consumption shrinks by
         # exactly the size of its cold-start prefix; entities with
-        # ``start_period=0`` consume RNG identically to pre-M8a.
+        # ``start_period=0`` consume RNG identically to the no-cold-start lane.
         if np.isnan(pos):
             for m in sorted_metrics:
                 collected[m.name].append(None)
@@ -1443,7 +1443,7 @@ def generate_entity_metrics(
         # — no outer-loop append. Effective positions (not raw trajectory) land
         # in the buffer, so chains A→B→C compose.
         seasonal_global_t = float(seasonal_factors[t]) if seasonal_factors is not None else 0.0
-        # 0.6-M8c: only apply the lift on or after ``treatment_start_period``.
+        # Only apply the lift on or after ``treatment_start_period``.
         # Pre-treatment periods see ``0.0`` so the trajectory's effective
         # position is identical across treatment / control arms — the
         # "pre-treatment baseline is identical" AC holds at this level.
@@ -1452,8 +1452,8 @@ def generate_entity_metrics(
             if treatment_shift_t is not None and t >= treatment_start_period
             else 0.0
         )
-        # 0.6-M11: per-period Cholesky factor selection. When the caller
-        # supplies ``cholesky_by_period`` (the M11 orchestrator path),
+        # Per-period Cholesky factor selection. When the caller
+        # supplies ``cholesky_by_period`` (the time-varying-correlation orchestrator path),
         # index by period to pick the factor active at this phase. The
         # legacy ``cholesky_L`` parameter remains the fallback for direct
         # callers (notably ``plotsim.inspect``); when both are None the
@@ -1489,10 +1489,10 @@ def generate_entity_metrics(
     return result
 
 
-# --- M121: vectorized (archetype-batched) generation -----------------------
+# --- Vectorized (archetype-batched) generation -----------------------------
 #
 # The per-(entity, period) Python loop in ``generate_entity_metrics`` walks
-# each entity through every period one cell at a time. M121 adds a parallel
+# each entity through every period one cell at a time. The vectorized path runs in parallel
 # path that groups entities by archetype, batches the metric draws + copula
 # across the entity axis at each period, and produces the same dict-shaped
 # result the orchestrator already consumes from the serial path. Selection
@@ -1500,8 +1500,8 @@ def generate_entity_metrics(
 #
 # Design constraints (from `docs/engine-internals.md` §2.4a):
 #   * Per-archetype Cholesky is *not* recomputed — the caller passes the
-#     same ``cholesky_L`` that the serial path consumes (M120 compensation
-#     and M111 Higham projection both happen at orchestrator level).
+#     same ``cholesky_L`` that the serial path consumes (trajectory-aware compensation
+#     and Higham nearest-PD projection both happen at orchestrator level).
 #   * Entities with per-entity overrides (``inflection_month`` etc.) are
 #     excluded from the batch by the caller and processed via the serial
 #     path. A batch only contains the "no-override" subset of entities
@@ -1519,7 +1519,7 @@ def generate_entity_metrics(
 # overhead (archetype grouping, full-axis ndarray allocation) eats the
 # small-config savings.
 #
-# M121b basis: ``analysis/perf/m121_vectorized.py`` measured the
+# Threshold basis: ``analysis/perf/m121_vectorized.py`` measured the
 # `saas_template.yaml` builder config (95 entities across 6 segments,
 # 6 metrics, 24 monthly periods, 1 connection) and the stress config
 # (1,020 entities across 3 segments, 20 metrics, 24 periods, 4
@@ -1571,7 +1571,7 @@ def _draw_correlated_gaussians_batch(
 ) -> np.ndarray:
     """Draw ``(n, M)`` correlated standard Gaussians via ``Z @ L^T``.
 
-    M127b's batched copula entry: one ``rng.standard_normal((n, M))`` call
+    Batched copula entry: one ``rng.standard_normal((n, M))`` call
     fills a unit-Gaussian matrix; right-multiplying by ``L^T`` yields rows
     whose pairwise correlations equal ``L @ L^T`` — the configured
     correlation matrix (post-compensation, post-Higham). Subsequent
@@ -1589,7 +1589,7 @@ def _apply_correlations_batch(
     cholesky_L: Optional[np.ndarray],
     rng: Optional[np.random.Generator] = None,
 ) -> tuple[np.ndarray, int]:
-    """Vectorized M127b copula across the batch axis at one period.
+    """Vectorized copula across the batch axis at one period.
 
     ``centers`` is shape ``(n, M)``. ``cholesky_L`` is the Cholesky factor
     of the (already trajectory-compensated and Higham-projected)
@@ -1612,10 +1612,10 @@ def _apply_correlations_batch(
     Returns ``(correlated, bypass_cell_count)``. The bypass count is now
     structurally zero (no fallback exists); the second tuple element is
     retained so the orchestrator's wiring stays compatible with the
-    pre-M127b manifest field ``bypass_fallback_counts`` (which is now
+    legacy manifest field ``bypass_fallback_counts`` (which is now
     always an empty dict — see release notes).
     """
-    del independent  # unused in M127b — see docstring
+    del independent  # unused under the copula path — see docstring
     n, M = centers.shape
     if not correlations or M == 0 or cholesky_L is None:
         # No copula step — caller already has the per-metric independent
@@ -1624,9 +1624,9 @@ def _apply_correlations_batch(
 
     if rng is None:
         raise ValueError(
-            "_apply_correlations_batch requires `rng` after the M127b "
-            "copula flip; the new pipeline draws standard Gaussians "
-            "from `rng` rather than round-tripping prior independent draws"
+            "_apply_correlations_batch requires `rng` under the "
+            "copula path; the pipeline draws standard Gaussians "
+            "from `rng` rather than round-tripping caller-supplied independent draws"
         )
 
     corr_z = _draw_correlated_gaussians_batch(cholesky_L, n, M, rng)
@@ -1669,20 +1669,20 @@ def _apply_noise_batch(
     branch consumes RNG only when its rate/sigma is non-zero, so a
     fully-zero ``NoiseConfig`` is a pass-through.
 
-    0.6-M22: ``trajectory_position`` is a per-batch scalar (all entities in
+    Heteroscedastic mode: ``trajectory_position`` is a per-batch scalar (all entities in
     a vectorized batch share one archetype hence one trajectory). When
     ``noise.scale_with_trajectory`` is True AND the position is supplied,
     the gaussian standard deviation becomes
     ``noise.gaussian_sigma * trajectory_position``, replacing the
     ``abs(value)`` factor for every cell in the batch.
 
-    0.6-M23: ``noise.noise_family`` selects the additive-jitter family
+    Noise-family dispatch: ``noise.noise_family`` selects the additive-jitter family
     identically to the scalar path. Family dispatch is orthogonal to
     ``scale_with_trajectory``: the resolved ``scale`` (per-cell array under
     multiplicative jitter, scalar under heteroscedastic) is the same value
     for every family. The gaussian lane preserves the historical
     ``rng.normal(..., size=n)`` call, so default-family runs are
-    byte-identical to pre-M23.
+    byte-identical to the gaussian-only lane.
     """
     n = values.shape[0]
     v = values.astype(np.float64, copy=True)
@@ -1788,10 +1788,10 @@ def generate_archetype_batch(
     cross-mode cell values are not byte-identical even at the same seed.
     Documented as part of the dual-path determinism contract.
 
-    ``bypass_counter`` is accepted for backward compat with M121b's
-    pre-M127b orchestrator; it is no longer populated. The bypass
+    ``bypass_counter`` is accepted for backward compat with the
+    historical orchestrator path; it is no longer populated. The bypass
     machinery (``_bypass_mask_batch``, per-row scalar fallback, submatrix
-    Cholesky) was removed in M127b — every cell of the new copula
+    Cholesky) is absent — every cell of the copula
     pipeline produces a finite value, so there is nothing to count.
     Callers passing a counter dict get it back unchanged.
     """
@@ -1800,7 +1800,7 @@ def generate_archetype_batch(
     n_batch = len(batch_entities)
     if n_batch == 0:
         return {}
-    del bypass_counter  # unused in M127b — see docstring
+    del bypass_counter  # unused under the copula path — see docstring
 
     sorted_metrics = _toposort_metrics(list(metrics))
     effective = [_apply_archetype_overrides(m, archetype) for m in sorted_metrics]
@@ -1872,7 +1872,7 @@ def generate_archetype_batch(
                 continue
             cl = em.causal_lag
             if cl.decay and cl.decay_window is not None:
-                # 0.6-M9b: NaN-tolerant weighted sum over the buffer
+                # Decay-window branch: NaN-tolerant weighted sum over the buffer
                 # slice. Mirrors the serial path. Indexing convention:
                 # ``s=0`` is the most-recent cell at column ``t-lag``,
                 # ``s=window-1`` is the oldest at ``t-lag-window+1`` (or
@@ -1914,7 +1914,7 @@ def generate_archetype_batch(
 
         # 2. Centers per (batch, metric) at this period — apply seasonal
         #    modulation row-wise + clamp to value_range. When seasonal
-        #    factor is exactly 0 (M119 default) the multiplier is 1.0 and
+        #    factor is exactly 0 (seasonality-off default) the multiplier is 1.0 and
         #    the result equals the base centers (matches scalar's branch
         #    elision so cross-mode equivalence holds at the center level).
         if seasonal_factors is not None and float(seasonal_factors[t]) != 0.0:
@@ -1944,7 +1944,7 @@ def generate_archetype_batch(
             for j, em in enumerate(effective):
                 centers[:, j] = _position_to_center_batch(eff_pos[:, j], em)
 
-        # 3+4. M127b copula flip. With correlations, the new pipeline draws
+        # 3+4. Copula path. With correlations, the pipeline draws
         #    one ``rng.standard_normal((n, M))`` inside
         #    ``_apply_correlations_batch`` and pushes it through L^T plus
         #    family-grouped transforms — no per-metric independent draw is
@@ -1952,7 +1952,7 @@ def generate_archetype_batch(
         #    fall back to the per-metric ``sample_single_metric_batch`` so
         #    each marginal is drawn from its own distribution as before.
         #
-        # 0.6-M11: pick the per-period Cholesky factor at this phase. The
+        # Pick the per-period Cholesky factor at this phase. The
         # batched copula already operates per-period (entities batched on
         # axis 0 at one period at a time), so resolving the factor by
         # index ``[t]`` here covers phase-keyed correlations without any
@@ -2012,7 +2012,7 @@ def generate_archetype_batch(
                 per_metric[em.name] = arr.astype(float)
         result[ent.name] = per_metric
 
-    # M127b: bypass machinery deleted; nothing to surface to the counter.
+    # Bypass machinery is absent; nothing to surface to the counter.
     # The ``bypass_counter`` parameter remains in the signature for
     # backward compat — see docstring.
 

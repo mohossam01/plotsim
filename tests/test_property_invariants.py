@@ -1,7 +1,7 @@
-"""F17 (M102) — hypothesis property tests for plotsim's load-bearing invariants.
+"""Hypothesis property tests for plotsim's load-bearing invariants.
 
-Phase 3 closes the test-surface gaps that let two of M102's correctness bugs
-(F1 sub-entity FK collapse, F-06 correlation toposort×Cholesky-indexing)
+These tests close the test-surface gaps that let two earlier correctness bugs
+(sub-entity FK collapse, correlation toposort×Cholesky-indexing)
 escape every example-based test. Both bugs share a shape: a parameter
 combination that no fixture happened to exercise. Property tests target the
 class — for any valid config drawn from a strategy, the invariant must hold.
@@ -27,7 +27,7 @@ Four invariants are encoded:
    pins, but with the configured coefficient and the metric declaration
    permutation drawn from hypothesis strategies.
 
-Per the operator's decision in Phase 3 entry, ``max_examples=25`` (down from
+``max_examples=25`` (down from
 hypothesis's default of 100). Each example calls ``generate_tables`` which
 involves trajectory evaluation, metric draws, table assembly — keeping
 example count modest preserves a useful CI signal without paying a 4× cost.
@@ -38,7 +38,7 @@ longer than hypothesis's default 200 ms budget.
 from __future__ import annotations
 
 import warnings
-from typing import Optional
+from typing import Literal, Optional, cast
 
 import numpy as np
 import pandas as pd
@@ -61,6 +61,7 @@ from plotsim.config import (
     TimeWindow,
     parse_source,
     FKSource,
+    ValueRange,
 )
 
 
@@ -131,7 +132,7 @@ def _build_minimal_config(
             distribution="beta",
             params={"alpha": 2.0, "beta": 5.0},
             polarity="positive",
-            value_range={"min": 0.0, "max": 1.0},
+            value_range=ValueRange(min=0.0, max=1.0),
         ),
         "mrr": Metric(
             name="mrr",
@@ -139,7 +140,7 @@ def _build_minimal_config(
             distribution="lognorm",
             params={"s": 0.85, "loc": 0.0, "scale": 1200.0},
             polarity="positive",
-            value_range={"min": 0.0, "max": 100000.0},
+            value_range=ValueRange(min=0.0, max=100000.0),
         ),
         "support_tickets": Metric(
             name="support_tickets",
@@ -167,7 +168,14 @@ def _build_minimal_config(
     for name in metric_decl_order:
         dtype = "int" if name == "support_tickets" else "float"
         fct_columns.append(
-            Column(name=f"{name}_value", dtype=dtype, source=f"metric:{name}"),
+            Column(
+                name=f"{name}_value",
+                dtype=cast(
+                    Literal["int", "float", "string", "date", "boolean", "id", "struct", "array"],
+                    dtype,
+                ),
+                source=f"metric:{name}",
+            ),
         )
 
     with warnings.catch_warnings():
@@ -252,7 +260,7 @@ def test_property_same_seed_yields_byte_identical_csvs(
     decl_order,
 ):
     """For any randomly-generated valid config, two runs at the same seed
-    produce byte-identical CSVs and validation report. Pins invariant #2
+    produce byte-identical CSVs and validation report. Verifies invariant #2
     (deterministic output) across the parameter space.
     """
     cfg = _build_minimal_config(
@@ -287,9 +295,7 @@ def test_property_same_seed_yields_byte_identical_csvs(
 
     report_a = (dir_a / "validation_report.txt").read_bytes()
     report_b = (dir_b / "validation_report.txt").read_bytes()
-    assert (
-        report_a == report_b
-    ), "determinism: validation_report.txt drifts across runs (F5 regression)"
+    assert report_a == report_b, "determinism: validation_report.txt drifts across runs"
 
 
 # --- Property 2: trajectory-first sign --------------------------------------
@@ -309,13 +315,13 @@ def test_property_metric_polarity_aligned_with_trajectory(
     """For a monotone-rising archetype: positive-polarity metrics' Spearman
     rank correlation with period index is positive (trajectory rises with
     time → positive metric tracks it up); negative-polarity metric's is
-    negative. Pins invariant #1 (trajectory-first generation).
+    negative. Verifies invariant #1 (trajectory-first generation).
 
     Strict cell-level "every value traces back to a position" requires
     re-running the curve evaluator inside the test, which would just
     re-implement the engine. The sign assertion is the looser, robust
     check that catches the failure mode where metric and trajectory
-    decouple (e.g., the F-06 class where post-correlation transforms
+    decouple (e.g., the bug class where post-correlation transforms
     re-shuffle rows without preserving per-period structure).
     """
     cfg = _build_minimal_config(
@@ -393,7 +399,7 @@ def test_property_fk_integrity_holds_for_every_fact_and_event_row(
     """Every non-null FK value in a fact / event table resolves to a parent
     PK. Same invariant the example tests verify on bundled templates; the
     property test randomizes declaration order, entity counts, sizes, and
-    period count to expose configurations no fixture exercises. Pins
+    period count to expose configurations no fixture exercises. Verifies
     invariant #5 (cross-table referential integrity).
     """
     cfg = _build_minimal_config(
@@ -465,10 +471,10 @@ def test_property_configured_correlation_holds_independent_of_declaration(
 ):
     """For a 3-metric config with a configured pairwise correlation, the
     observed Pearson on that pair lands within ±0.20 of configured —
-    independent of metric declaration order. Pins F6 (toposort×Cholesky-
-    indexing invariant) under randomized inputs.
+    independent of metric declaration order. Verifies the toposort×Cholesky-
+    indexing invariant under randomized inputs. Regression guard: an earlier indexing bug aliased the configured pair to a different metric pair under non-default declaration order.
 
-    Uses a **flat plateau archetype** (matches F6's example tests) so
+    Uses a **flat plateau archetype** so
     every metric's center is constant across the window — the
     trajectory-first invariant is decoupled from the correlation signal
     we're measuring. With a non-flat archetype, two metrics on the same
@@ -477,7 +483,7 @@ def test_property_configured_correlation_holds_independent_of_declaration(
     trajectory-first generation with the post-correlation matrix work.
 
     ``target_corr`` is drawn from ``[-0.6, -0.1] ∪ [0.1, 0.6]`` —
-    bands chosen for the same reason F6 uses coefficients in the
+    bands chosen for the same reason example-based tests use coefficients in the
     0.5–0.85 band: the test asserts a deviation from configured,
     which is only well-defined when configured is materially non-zero.
     Values near 0 are structurally redundant (already the default for
@@ -485,7 +491,7 @@ def test_property_configured_correlation_holds_independent_of_declaration(
     for ``coefficient=0.0``.
 
     Skips configurations where the chosen pair involves ``support_tickets``
-    (poisson). F2 already verifies bypass-aware correlation handling and
+    (poisson). Bypass-aware correlation handling is exercised separately, and
     that attenuation pattern is out of scope here.
     """
     decl_list = list(decl_order)
@@ -519,10 +525,10 @@ def test_property_configured_correlation_holds_independent_of_declaration(
             fct[f"{metric_b}_value"].astype(float),
         )[0, 1]
     )
-    # Tolerance widened to ±0.30 vs F6's ±0.10 because hypothesis explores
+    # Tolerance widened to ±0.30 versus the deterministic example tests' ±0.10 because hypothesis explores
     # a much wider parameter space (smaller configs, varied seeds, varied
     # decl orders) where per-realization Pearson is noisier. The
-    # aliased-pair failure mode F6 catches produces |diff| > 0.5 typically,
+    # aliased-pair failure mode the example tests catch produces |diff| > 0.5 typically,
     # so ±0.30 still flags it cleanly.
     assert abs(observed - target_corr) < 0.30, (
         f"correlation drift: configured ({metric_a}, {metric_b})="

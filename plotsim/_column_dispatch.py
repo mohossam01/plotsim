@@ -32,7 +32,7 @@ hand-coding ``isinstance`` chains. Adding a new source type means:
 scalar (per-row) path, regardless of whether the surrounding builder has a
 vectorized branch. Vectorizing ``faker.method()`` would advance Faker's
 internal state in a different order than the scalar fallback, breaking the
-RNG-consumption-order parity the Layer 4 reference fixtures depend on.
+RNG-consumption-order parity the reference fixtures depend on.
 The dispatcher's ``forces_scalar(parsed)`` predicate names this contract
 explicitly so callers don't have to remember the rule.
 """
@@ -115,9 +115,9 @@ def forces_scalar(parsed: Any, faker_source_type: type) -> bool:
     """True when ``parsed`` must run through the scalar/per-row builder path.
 
     ``FakerSource`` columns always force the scalar path so the per-row
-    Faker state advances in the same order as the pre-vectorization
-    builder. This protects byte-identical fixture parity for tables whose
-    only stochastic columns are Faker-driven.
+    Faker state advances in a single deterministic order across every
+    builder site. This protects byte-identical fixture parity for tables
+    whose only stochastic columns are Faker-driven.
 
     Adding a new source type that consumes RNG or stateful generators at
     cell-build time should also force scalar — extend this predicate

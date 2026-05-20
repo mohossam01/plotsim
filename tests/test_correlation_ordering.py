@@ -1,6 +1,6 @@
-"""F6 regression — adversarial declaration vs toposort ordering (M102).
+"""F6 regression — adversarial declaration vs toposort ordering.
 
-Closes the F-06 regression class. Pre-0.4.0 the Cholesky factor
+Closes the F-06 regression class. An earlier code path hoisted the Cholesky factor
 ``cholesky_L`` was hoisted at the top of ``generate_tables`` from the
 declaration-order metric list, while ``apply_correlations`` indexed its
 Gaussian-space ``z`` vector by the toposorted metric list it received
@@ -19,7 +19,7 @@ This file has two tests:
   — declaration ``[a, b, c, d]`` with chain ``a←b, b←c, c←d`` so
   ``_toposort_metrics`` emits ``[d, c, b, a]`` (full reversal).
   Configured correlations on every pair land within ±0.10 of the
-  factor-model target. Pre-fix, off-anti-diagonal pairs (e.g.
+  factor-model target. Under the historical bug, off-anti-diagonal pairs (e.g.
   (a, b), (c, d)) get aliased to the wrong configured value and the
   observed median Pearson lands well outside ±0.10.
 
@@ -206,7 +206,7 @@ def test_correlation_ordering_holds_when_toposort_reverses_declaration():
     every pair, with particular attention to the spec's non-adjacent
     DAG pairs ``(a, c)``, ``(a, d)``, ``(b, d)``.
 
-    Pre-F-06: cholesky_L built on declaration order, ``z`` indexed by
+    Historical failure (F-06): cholesky_L was built on declaration order while ``z`` was indexed by
     toposort. The bug aliased each configured pair's coefficient to
     whichever pair sat at the same ``(i, j)`` in the toposort list.
     For 4-metric reversal, off-anti-diagonal pairs ((a,b), (a,c),
@@ -247,7 +247,7 @@ def test_correlation_ordering_holds_under_randomized_declaration(decl_seed):
     regardless of declaration order, so any working implementation
     must deliver configured correlations independent of declaration.
 
-    Pre-F-06 bug detection depends on declaration ≠ toposort. The
+    F-06 bug detection depends on declaration ≠ toposort. The
     parametrize sweep statistically guarantees coverage of at least
     one non-trivial permutation per run; trivial cases
     (declaration == toposort) trivially pass.

@@ -144,9 +144,9 @@ _COMMENT_BY_BAND = {
 # per-band opener pool by ``_lexicon``. Introducing controlled overlap
 # here drops bag-of-words classifier accuracy out of the trivially-
 # separable range (≥ 0.90) into a pedagogically-interesting band
-# (0.65–0.85) while preserving the M12 design: archetype identity still
+# (0.65–0.85) while preserving the per-archetype opener design: archetype identity still
 # concentrates in the per-segment opener pool, but ~25% of rows draw
-# from the shared pool so the BOW signal is noisier than M10 / M12.
+# from the shared pool so the BOW signal is noisier than a single-archetype lexicon would produce.
 
 _SHARED_OPENERS_BY_BAND = {
     "low": [

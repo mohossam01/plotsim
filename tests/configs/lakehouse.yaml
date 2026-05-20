@@ -2,7 +2,7 @@
 #  plotsim — Lakehouse-scale device telemetry
 # ═══════════════════════════════════════════════════════
 #
-#  Showcase template for the M7 large-scale generation
+#  Showcase template for the large-scale generation
 #  surface. Demonstrates the engine's vectorized lane on a
 #  daily-grain fact table that lakehouse / data-warehouse
 #  exercises (partitioning, query optimization, ELT

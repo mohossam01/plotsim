@@ -1,148 +1,120 @@
 # How plotsim works
 
-> The mental model in five minutes. No code internals — just the four
-> ideas that explain every other page in this guide.
+A short mental model: every value in every table can be traced to one
+trajectory position. Once that clicks, the rest of the system follows.
 
----
+## The trajectory-first contract
 
-## The problem plotsim solves
+For every entity at every time period:
 
-Most synthetic data tools generate columns independently. Revenue is
-random. Engagement is random. Churn is random. The numbers fill a
-schema, but they don't behave like real data — because in real data,
-these things *move together*.
+1. The entity's archetype defines a master curve over the time window.
+2. The trajectory engine evaluates the curve → a position in `[0, 1]`.
+3. Every metric for that entity at that period is derived **from that
+   position**:
+    - Positive-polarity metrics (engagement, revenue): high position →
+      high value.
+    - Negative-polarity metrics (churn risk, support tickets): high
+      position → low value.
+4. The distribution (lognorm, beta, poisson, normal, gamma, weibull)
+   shapes the value around the center implied by the position.
+5. Correlations are applied across metrics via a Cholesky copula at the
+   same position.
+6. Noise is the last step.
 
-plotsim generates relational test data with **shape**. Every entity
-follows a behavioral trajectory, and every metric — across every table,
-every foreign key, every time period — is derived from the same
-trajectory position.
+This means if engagement drops for one entity at period 14, MRR also
+drops, support tickets rise, and churn risk rises — not because the
+engine post-hoc forced a correlation, but because they all read from the
+same trajectory position that dropped at period 14.
 
-When engagement rises, revenue follows. When it declines, churn fires.
+## The three layers
 
----
+Plotsim runs in three layers, in this order:
 
-## The four ideas
+**Layer 1 — Trajectories.** One position curve per entity, computed
+before any metric values exist. The curve is the entity's archetype's
+master curve, modulated by per-entity overrides like `inflection_month`
+and (in the builder) `arrival` distributions that govern when each
+entity actually starts.
 
-### 1. You describe entities by their *shape over time*
+**Layer 2 — Metrics.** For each (entity, period) cell, the engine
+samples a value from the metric's distribution centered at the
+trajectory position. Causal lag is applied here (a metric reads its
+driver's effective position from `T - delay` periods earlier),
+seasonality multiplies the center, and correlations couple metric draws
+via a shared Gaussian copula.
 
-plotsim doesn't ask for distributions or per-period values. It asks
-"what does this kind of customer / employee / patient *do* over time?"
-You answer with an **archetype** — a named behavioral pattern.
+**Layer 3 — Tables.** Dimensions are built first (no behavioral data),
+then facts (one row per entity-period for the main grain), then events
+(variable row count driven by metric values or threshold crossings).
+Every fact and event column either reads a metric, references a dim, or
+emits text/keys via a deterministic source.
 
-```yaml
-segments:
-  - { name: growers,  count: 30, archetype: growth }
-  - { name: churners, count: 20, archetype: spike_then_crash }
-  - { name: steady,   count: 50, archetype: flat }
-```
+## Builder versus engine
 
-Each archetype is a curve over `[0, 1]`: how the entity's underlying
-behavior evolves from the start of the time window to the end.
-[`archetypes.md`](./archetypes.md) covers the six base shapes and how
-to compose them.
+Two layers of abstraction sit between the user and the generation
+engine:
 
-### 2. Every metric reads from the same trajectory position
+- **Builder** — the public API. `create(**kwargs)` and
+  `create_from_yaml(path)` accept plain-language input (segments,
+  metrics with type and polarity, archetype words like `growth` and
+  `decline`) and translate it into a fully-specified engine config.
+  This is the supported surface.
+- **Engine** — the lower-level config the builder produces. It carries
+  every numeric knob the engine actually consumes. Most callers don't
+  touch it directly; for typed annotations or `model_copy` mutations,
+  import the public types from `plotsim.types`. Everything in these
+  docs uses the builder.
 
-For every entity at every period, plotsim computes one number — the
-**trajectory position** in `[0, 1]` — from the archetype curve. Every
-metric value at that `(entity, period)` cell is derived from that one
-position.
+Both surfaces produce the same output for the same input. The builder
+exists so that "one growth segment, one decline segment" is two lines
+of YAML rather than fifty.
 
-This is the *trajectory-first invariant*:
+## Determinism
 
-> Engagement at 0.85, MRR at $4,200, churn risk at 0.05, support
-> tickets at 1 — all four cells are derived from the same trajectory
-> position. They aren't independent draws that happen to correlate.
-> They literally come from the same underlying number.
+Same seed in, same output out. Always.
 
-When the trajectory dips, *everything* dips together (or *everything*
-dips appropriately given each metric's polarity). When it rises,
-everything rises. That's why plotsim data tells a story — because the
-story is the trajectory, and the metrics are just reflections of it.
+- `seed` is the master. The builder draws one from `secrets` if you
+  don't set it; the chosen seed is recorded in the manifest so you can
+  reproduce.
+- Arrival distributions, treatment assignments, faker draws, noise,
+  outliers, MCAR, and quality-injection draws all flow through
+  RNG streams seeded from the master seed.
+- Treatment assignment is salted independently from arrival draws, so
+  changing how entities arrive does **not** shift which entities land
+  in the treatment arm.
 
-### 3. You configure the input layer; plotsim builds the star schema
+Two generation modes (`serial` and `vectorized`) consume RNG in
+different orders and produce statistically equivalent but not
+byte-identical output. The builder defaults to `auto` — vectorized when
+the largest single-archetype entity group reaches fifty entities,
+serial below that.
 
-You declare four things:
+## What you get on disk
 
-| You declare | plotsim builds |
-|---|---|
-| Domain (`about`, `unit`) | Entity dim table |
-| Time window | `dim_date` spine |
-| Metrics + segments | Behavior + cohorts |
-| Schema (optional) | Dim, fact, event, bridge tables |
+A `write_tables` call (or `plotsim run`) writes:
 
-If you skip the schema declaration, plotsim emits a sensible default:
-`dim_date`, `dim_<unit>`, one fact per metric, with FK columns wired
-correctly. If you declare the schema, plotsim respects exactly what you
-wrote.
+- One file per table in the chosen format (`csv` by default, plus
+  `parquet`, `jsonl`, `sql`).
+- `config.yaml` — the resolved engine config, suitable for re-running.
+- `validation_report.txt` — every check the engine ran on the output.
+- `manifest.json` — ground-truth records: archetype assignments,
+  trajectory samples, event firings, SCD events, treatment cohorts,
+  correlation adjustments, quality injections, holdout cutoff,
+  seasonal decomposition, regression pairs, variance partitions, and
+  per-archetype GP kernel fits.
 
-[`schema-guide.md`](./schema-guide.md) covers when to use each path.
+The manifest is the answer key. If you injected outliers, the
+`outlier_injections` section names them. If you ran an A/B test, the
+`treatment_cohorts` section names who was in which arm. If you set a
+holdout split, the `holdout` section pins the cutoff period.
 
-### 4. Output is deterministic and reproducible
+## Where to go next
 
-Same `(config, seed)` → byte-identical files. Always. Set a seed once,
-share the YAML, and anyone can regenerate exactly the dataset you saw.
-
-The output bundle:
-
-```
-output/
-├── dim_date.csv
-├── dim_<unit>.csv
-├── fct_<metric>.csv          # one per metric, by default
-├── evt_<event>.csv           # if you declared events
-├── config.yaml               # round-trippable copy of the input
-├── validation_report.txt     # FK + PK + date-spine checks
-└── manifest.json             # archetype labels, trajectory tape, etc.
-```
-
-Set `output: { format: parquet }` (or one of `csv` / `jsonl` / `sql`)
-on the config and the table files land in that encoding instead.
-[`output-formats.md`](./output-formats.md) covers the differences.
-
----
-
-## The minimum viable config
-
-```yaml
-about: Subscription customers
-unit: customer
-window: ["2024-01", "2024-12", "monthly"]
-
-metrics:
-  - { name: engagement, type: score, polarity: positive }
-  - { name: payments,   type: count, polarity: positive }
-
-segments:
-  - { name: active,   count: 50, archetype: growth }
-  - { name: inactive, count: 30, archetype: decline }
-
-seed: 42
-```
-
-Five required keys, two segments, two metrics. Run it:
-
-```python
-from plotsim import create_from_yaml, generate_tables, write_tables
-
-cfg = create_from_yaml("my_config.yaml")
-tables = generate_tables(cfg)
-write_tables(tables, cfg)
-```
-
-You get a complete star schema with realistic temporal correlations
-between engagement and payments, deterministic under the seed, ready
-to load into pandas / polars / DuckDB.
-
----
-
-## What to read next
-
-- [Archetypes](./archetypes.md) — the DSL for shape-over-time
-- [Metrics and connections](./metrics-and-connections.md) — what `type`,
-  `polarity`, and `range` actually control, and how to declare
-  cross-metric correlations
-- [Schema guide](./schema-guide.md) — when to let plotsim auto-build
-  your tables and when to override
-- [Config field reference](../config-reference.md) — every input field
-- [Tutorials](../tutorial-notebooks/getting_started.ipynb) — runnable notebooks for every feature surface
+- [Shaping metrics](shaping-metrics.md) — choose distributions,
+  baselines, and archetypes.
+- [Connecting metrics](connecting-metrics.md) — correlations, causal
+  lag, adstock decay, seasonality, time-varying phases.
+- [Designing tables](designing-tables.md) — when auto-schema isn't
+  enough.
+- [Running experiments](running-experiments.md) — treatment/control,
+  holdout splits, entity features.

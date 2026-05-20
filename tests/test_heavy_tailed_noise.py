@@ -1,4 +1,4 @@
-"""0.6-M23 — Heavy-tailed noise families (Student-t, Laplace).
+"""Heavy-tailed noise families (Student-t, Laplace).
 
 Acceptance criteria:
 
@@ -10,15 +10,15 @@ Acceptance criteria:
     Laplace distribution — KS test against the Laplace reference does not
     reject.
   * ``noise_family="gaussian"`` (default) produces byte-identical RNG draws
-    and identical noise output as the pre-M23 code path.
+    and identical noise output as the gaussian-only lane.
   * Config-time validation: ``noise_family="student_t"`` requires
     ``degrees_of_freedom``; ``degrees_of_freedom`` is rejected when the
     family is not Student-t; ``df < 1`` is rejected.
   * Manifest records ``noise_family`` and ``degrees_of_freedom`` whenever
-    the family is non-default (independent of the M22 heteroscedastic flag).
+    the family is non-default (independent of the heteroscedastic flag).
   * Builder ``NoiseInput`` mirrors the engine fields and the interpreter
     forwards them onto ``NoiseConfig`` unchanged.
-  * The two new families compose with M22 ``scale_with_trajectory`` — both
+  * The two heavy-tailed families compose with ``scale_with_trajectory`` — both
     branches honor the position-scaled lane when enabled.
 """
 
@@ -82,10 +82,10 @@ def test_laplace_does_not_accept_extra_params():
 
 
 def test_apply_noise_default_family_byte_identical_to_pre_m23():
-    """The default ``noise_family="gaussian"`` must consume RNG bytes
-    identically to the historical lane. Verified by comparing against a
-    bare ``rng.normal`` call on the same seed, mirroring the M22
-    byte-identity test pattern."""
+    """The default ``noise_family="gaussian"`` consumes RNG bytes
+    identically to a bare ``rng.normal`` draw. Verified by comparing against a
+    call on the same seed, mirroring the heteroscedastic-noise
+    byte-identity test pattern. Regression guard: callers on the default family must consume RNG bytes identically to a bare ``rng.normal`` draw."""
     noise = NoiseConfig(gaussian_sigma=0.10)
     rng_engine = np.random.default_rng(7)
     out = apply_noise(20.0, noise, rng_engine)
@@ -96,8 +96,8 @@ def test_apply_noise_default_family_byte_identical_to_pre_m23():
 
 
 def test_apply_noise_batch_default_family_byte_identical_to_pre_m23():
-    """Vectorized path: default family must match the historical batch
-    lane on identical input + same RNG seed."""
+    """Vectorized path: default family matches the magnitude-scaled batch
+    lane on identical input + same RNG seed. Regression guard: vectorized callers stay byte-identical on the default lane."""
     noise = NoiseConfig(gaussian_sigma=0.10)
     values = np.full(64, 30.0, dtype=np.float64)
     out = _apply_noise_batch(values, noise, np.random.default_rng(99))
@@ -178,11 +178,11 @@ def test_apply_noise_batch_laplace_ks_does_not_reject():
     assert p_value > 0.01, f"Laplace KS rejected: p={p_value}, stat={ks_stat}"
 
 
-# --- Composition with M22 heteroscedastic flag ------------------------------
+# --- Composition with the heteroscedastic flag ------------------------------
 
 
 def test_student_t_composes_with_scale_with_trajectory():
-    """Heavy-tailed family + heteroscedastic amplitude must compose
+    """Heavy-tailed family + heteroscedastic amplitude compose
     orthogonally: the resolved scale is ``sigma * position`` (not
     ``sigma * abs(value)``) and the family is Student-t."""
     noise = NoiseConfig(
@@ -343,8 +343,8 @@ def test_manifest_records_laplace_family():
 
 def test_manifest_omits_noise_config_when_gaussian_default_amplitude():
     """Default gaussian family + default amplitude lane → no noise_config
-    record. Preserves the byte-equivalence M22 established for the
-    historical lane."""
+    record. Preserves byte-equivalence with the magnitude-scaled lane on the
+    default-family path. Regression guard: default-family runs must not emit a noise_config record."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         cfg = _build_small_config()  # default family, default amplitude
@@ -354,7 +354,7 @@ def test_manifest_omits_noise_config_when_gaussian_default_amplitude():
 
 
 def test_manifest_records_when_family_default_but_heteroscedastic_on():
-    """Pre-existing M22 contract still holds: heteroscedastic lane emits
+    """Heteroscedastic-lane contract: the lane emits
     the record even when the family is the default gaussian."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -399,10 +399,10 @@ def test_engine_run_student_t_produces_distinct_output_from_gaussian():
 
 
 def test_engine_run_default_family_byte_identical_to_pre_m23():
-    """End-to-end check: a config that doesn't mention the new fields
+    """End-to-end check: a config that omits the heavy-tailed fields
     produces byte-identical fact tables to one that explicitly sets
-    ``noise_family="gaussian"`` — proves the M23 code paths are no-ops on
-    the default lane."""
+    ``noise_family="gaussian"`` — proves the heavy-tailed code paths are no-ops on
+    the default lane. Regression guard: end-to-end fact tables stay byte-identical when the heavy-tailed fields are absent."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         cfg_implicit = _build_small_config()

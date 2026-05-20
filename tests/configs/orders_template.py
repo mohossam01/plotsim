@@ -1,7 +1,7 @@
 """Parent/child fact grain — Python form.
 
-Mirror of ``orders_template.yaml``. Demonstrates the 0.6-M18 parent/child
-fact pattern: a per_entity_per_period activity fact exposes the
+Mirror of ``orders_template.yaml``. Demonstrates the parent-child fact relations
+pattern: a per_entity_per_period activity fact exposes the
 ``order_volume`` metric that drives a variable-grain parent
 (``fct_orders``), and a per_parent_row child (``fct_order_items``) fans
 out 1..5 line items per order.

@@ -7,13 +7,13 @@ surface fits your workflow:
 * ``ab_trial.yaml`` for config-as-data fixtures checked into git
 * this file for code-shaped configs that compose with regular Python
 
-Showcase template for the full M8 feature set:
+Showcase template for the cold-start + arrival + treatment feature set:
 
-  * Cold-start entities (mission 0.6-M8a) — late-arriving cohorts
+  * Cold-start entities — late-arriving cohorts
     have NaN-filled trajectory prefix and zero fact rows pre-arrival.
-  * Segment proportion drift (mission 0.6-M8b) — ``arrival``
+  * Segment proportion drift — ``arrival``
     distributions shape how each cohort arrives across the time window.
-  * Treatment / control (mission 0.6-M8c) — half of the trial users
+  * Treatment / control — half of the trial users
     receive a "new_onboarding" treatment that lifts engagement by
     0.6 log-odds starting at period 6.
 

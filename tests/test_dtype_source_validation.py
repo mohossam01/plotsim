@@ -1,6 +1,6 @@
-"""F12 regression — dtype × source cross-check validator (M102).
+"""Verify the dtype-by-source cross-check validator.
 
-Mission 101 spot-checks Q3 found that the schema accepted
+The schema previously accepted
 ``dtype: boolean`` on a ``MetricSource`` or ``LagSource`` column
 even though the resulting cell is ``bool(continuous_metric_value)``
 — near-constant ``True`` for any positive-skewed distribution
@@ -8,12 +8,12 @@ even though the resulting cell is ``bool(continuous_metric_value)``
 fixture, or doc exercised this combination, but nothing rejected
 it either.
 
-Mission 102 / F12 originally combined the validator with removing
+An earlier scope combined the validator with removing
 the dead ``has_bool_metric`` scalar-fallback predicate at
-``tables.py:353-356``. The predicate-removal step landed in F3
-(commit `2ccfdbe`) when the vectorized path was extended to
+`tables.py`. The predicate-removal step landed in a separate change
+when the vectorized path was extended to
 coerce boolean columns correctly via
-``_coerce_array_for_dtype``. F12 narrows to the validator that
+`_coerce_array_for_dtype` . This module narrows to the validator that
 prevents the bad combination from loading in the first place.
 
 Tests:
@@ -233,8 +233,8 @@ def test_metric_source_with_float_dtype_loads():
 
 def test_threshold_source_with_boolean_dtype_loads():
     """ThresholdSource is allowed to carry dtype: boolean — that's
-    its design (the cell value is the threshold predicate). Verifies
-    F12 didn't over-blacklist."""
+    its design (the cell value is the threshold predicate). Regression guard:
+    an earlier validator scope risked rejecting ThresholdSource by mistake."""
     cfg = _build_config(
         fct_columns=[
             Column(
@@ -267,7 +267,7 @@ def test_bundled_templates_load_under_validator(stem):
             if col.dtype == "boolean":
                 assert (
                     "metric:" not in col.source
-                ), f"{stem}: {tbl.name}.{col.name} violates F12 (boolean × metric:source)"
+                ), f"{stem}: {tbl.name}.{col.name} violates the dtype-by-source rule (boolean x metric:source)"
                 assert not col.source.startswith(
                     "lag:"
-                ), f"{stem}: {tbl.name}.{col.name} violates F12 (boolean × lag:source)"
+                ), f"{stem}: {tbl.name}.{col.name} violates the dtype-by-source rule (boolean x lag:source)"

@@ -1,13 +1,13 @@
-"""0.6-M19 Fix 6 — event timestamp within-period distribution.
+"""Verify per-row uniform-draw timestamps inside the declared period.
 
-Pre-fix, ``generated:timestamp`` on an event or variable-grain row
+Regression guard: ``generated:timestamp`` on an event or variable-grain row historically
 returned the period anchor (1st-of-month for monthly granularity,
 the Monday for weekly, the day itself for daily). Every row inside
 period P had the *same* timestamp, which made event tables look
 synthetic and broke downstream joins/queries that filter by event
 time-of-day or day-of-week.
 
-This module covers the post-fix surface:
+This module covers the current surface:
 
   * Proportional events on monthly granularity emit timestamps
     spread across the calendar month.
@@ -18,18 +18,18 @@ This module covers the post-fix surface:
   * Threshold events distribute the single firing-row timestamp
     inside the firing period rather than emitting the anchor.
   * Per_entity_per_period facts keep anchor-only timestamps —
-    the mission spec restricts the change to event and
+    the per-row uniform-draw scope is intentionally restricted to event and
     variable-grain tables, and these facts have one row per
     (entity, period) so an in-period draw would just inject noise.
   * Same (config, seed) reproduces identical timestamps across two
-    runs — the new rng draws are deterministic.
+    runs — the per-row rng draws are deterministic.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
 import warnings
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -121,7 +121,7 @@ def _saas_like_config(
 def _to_date(ts: Any) -> _dt.date:
     if isinstance(ts, _dt.datetime):
         return ts.date()
-    return ts
+    return cast(_dt.date, ts)
 
 
 # --- Proportional events: within-period distribution ----------------------
@@ -129,7 +129,7 @@ def _to_date(ts: Any) -> _dt.date:
 
 def test_monthly_event_timestamps_span_multiple_days_per_month():
     """On monthly granularity, the same period's event rows must land
-    on different calendar days. Pre-fix every row in a period landed
+    on different calendar days. Regression guard: every row in a period previously landed
     on day 1.
     """
     cfg = _saas_like_config(granularity="monthly")
@@ -219,7 +219,7 @@ def test_within_period_timestamps_are_deterministic_under_seed():
 
 
 def test_per_entity_per_period_fact_timestamp_stays_anchored():
-    """The mission spec restricts the change to event and variable-
+    """The per-row uniform-draw scope is restricted to event and variable-
     grain tables. A per_entity_per_period fact with a ``timestamp``
     column must still emit the period anchor (1st of month here) —
     backward-compat invariant.
@@ -450,7 +450,7 @@ def test_threshold_event_timestamp_distributed_within_firing_period():
             f"multiple rows to assert distribution"
         )
     days = evt["fired_at"].map(lambda t: _to_date(t).day).tolist()
-    # At least one row must NOT be day-1 (the old anchor behavior).
+    # At least one row must NOT be day-1 (the anchor-only behavior the per-row draw replaces).
     assert any(d != 1 for d in days), (
         f"every threshold-event firing landed on day-1-of-month; "
         f"timestamps appear anchor-locked: {days!r}"
@@ -462,7 +462,7 @@ def test_threshold_event_timestamp_distributed_within_firing_period():
 
 def test_saas_template_event_ts_distributed():
     """The bundled saas template has evt_login with an event_ts
-    column. After the fix it should produce distributed timestamps.
+    column. The per-row uniform-draw produces distributed timestamps.
     """
     cfg = load_template("saas")
     tables = generate_tables(cfg, np.random.default_rng(cfg.seed))

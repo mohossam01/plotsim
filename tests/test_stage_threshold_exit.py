@@ -1,11 +1,11 @@
-"""F8 regression — wire threshold_exit with hysteresis semantics (M102).
+"""Wire ``threshold_exit`` with hysteresis semantics.
 
-Mission 100 found ``StageDefinition.threshold_exit`` accepted at
+``StageDefinition.threshold_exit`` was historically accepted at
 config load but ignored at runtime — both ``_monotonic_stage_walk``
-and ``_free_mode_stages`` consume only ``threshold_enter``. Operator
-chose option 2 (additive wiring with a mode-discriminating
-validator) after the grep audit confirmed the field is decorative
-in every runtime path.
+and ``_free_mode_stages`` consumed only ``threshold_enter``. The
+field is now wired additively with a mode-discriminating
+validator. Regression guard: the field must not silently become decorative
+again in any runtime path.
 
 Three-way regression:
 
@@ -13,7 +13,7 @@ Three-way regression:
   saas template's contiguous semantic (``threshold_exit ==
   next.threshold_enter``, ``exit > enter`` per stage). Loads under
   the new mode-discriminating validator without complaint and
-  produces output byte-identical to the pre-F8 expected stage
+  produces output byte-identical to the historical strict-monotonic stage
   walk. Confirms the wiring change does not perturb the legacy
   path that all five bundled templates use.
 * ``test_hysteresis_mode_demotes_below_exit`` — a 3-stage config with
@@ -21,7 +21,7 @@ Three-way regression:
   trajectory that climbs above ``stage[2].enter``, dips into the
   hysteresis band ``[stage[2].exit, stage[2].enter]`` (asserts the
   cursor stays in stage[2]), then drops below ``stage[2].exit``
-  (asserts the cursor demotes). Locks the F8 wiring's runtime
+  (asserts the cursor demotes). Locks the hysteresis wiring's runtime
   effect.
 * ``test_mixed_mode_rejected`` — a sequence that mixes legacy
   (stage 0: enter=0.0, exit=0.3) with hysteresis (stage 1:
@@ -180,7 +180,7 @@ def _config_with_stages(
 
 def test_legacy_mode_byte_identical():
     """A saas-style 4-stage legacy config (exit > enter per stage,
-    contiguous) must produce the same monotonic walk as the pre-F8
+    contiguous) must produce the same monotonic walk as the legacy
     code: searchsorted on threshold_enter, np.maximum.accumulate,
     no demotion. Verified by running ``_monotonic_stage_walk``
     without ``exit_thresholds`` (the legacy path) on a synthetic
@@ -214,7 +214,7 @@ def test_legacy_mode_byte_identical():
 
 
 def test_legacy_mode_with_delay_unchanged():
-    """Legacy mode + downgrade_delay must reproduce the pre-F8
+    """Legacy mode + downgrade_delay must reproduce the legacy
     behavior: demote when ``actual[i] < cursor`` (equivalent to
     ``value < threshold_enter[cursor]``) for ``downgrade_delay``
     consecutive periods.
