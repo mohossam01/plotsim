@@ -1111,6 +1111,7 @@ class BridgeInput(BaseModel):
     right: str = Field(min_length=1)
     cardinality: tuple[int, int]
     driver: Optional[str] = None
+    directed: bool = True
     columns: list[BridgeColumnInput] = Field(default_factory=list, max_length=20)
 
     @field_validator("name")

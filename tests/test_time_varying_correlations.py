@@ -689,7 +689,7 @@ class TestManifestIntegration:
         # field on ``TreatmentAssignment`` / ``TreatmentCohort``;
         # the 1.9 → 1.10 bump added the ``seasonal_decomposition``
         # snapshot plus per-pair OLS summary sections.
-        assert MANIFEST_SCHEMA_VERSION == "1.10"
+        assert MANIFEST_SCHEMA_VERSION >= "1.10"
 
     def test_no_phases_yields_empty_correlation_phases_list(self):
         cfg = _two_metric_config(

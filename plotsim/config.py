@@ -2298,9 +2298,24 @@ class BridgeTableConfig(_Frozen):
     of the active (``is_current=True``) row for that entity rather than
     the natural business key. Non-SCD dims use their PK column directly.
 
+    Self-join bridges are supported: ``connects[0] == connects[1]``
+    expresses an M:N within a single dim (manager hierarchy in HR,
+    customer referrals, project collaborators, account-merge history).
+    Each entity is excluded from its own candidate pool so a row cannot
+    target itself; the cardinality validator uses ``count - 1`` for
+    the second-dim pool size in this case.
+
+    ``directed`` (default ``True``) controls whether ``(A, B)`` and
+    ``(B, A)`` are distinct rows. Manager hierarchy is directed (A
+    reports to B is not symmetric); project collaborators or peer
+    matches set ``directed=False`` so ``A-B`` and ``B-A`` collapse to a
+    single row, keyed by ``tuple(sorted([first_fk, second_fk]))`` for
+    deterministic, debuggable PK uniqueness. ``directed=True`` is
+    byte-identical to historical output for every existing bridge.
+
     Bridge rows are static — they're generated once per run, not per
     period. Temporal M:M (a relationship that opens and closes over
-    time) is intentionally out of scope for V1.
+    time) is intentionally out of scope.
     """
 
     name: str
@@ -2308,20 +2323,16 @@ class BridgeTableConfig(_Frozen):
     connects: list[str] = Field(min_length=2, max_length=2)
     cardinality: BridgeCardinality
     trajectory_driven: bool = True
+    directed: bool = True
     metrics: list[BridgeMetric] = Field(default_factory=list, max_length=20)
 
     _name_is_identifier = field_validator("name")(_identifier_field_validator("bridge table name"))
 
     @field_validator("connects")
     @classmethod
-    def _connects_are_two_distinct_dims(cls, v: list[str]) -> list[str]:
+    def _connects_two_dims(cls, v: list[str]) -> list[str]:
         if len(v) != 2:
             raise ValueError(f"bridge.connects must list exactly 2 dim tables, got {len(v)}")
-        if v[0] == v[1]:
-            raise ValueError(
-                f"bridge.connects entries must be distinct dim tables; got "
-                f"both as {v[0]!r} (self-join bridges are not supported)"
-            )
         for entry in v:
             _validate_identifier("bridge.connects entry", entry)
         return v

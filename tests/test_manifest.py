@@ -654,3 +654,52 @@ def test_manifest_per_metric_overrides_absent_when_no_overrides(saas_run):
     _cfg, _tables, _state, manifest, _target = saas_run
     if manifest.noise_config is not None:
         assert manifest.noise_config.per_metric_overrides is None
+
+
+# --- BridgeInfo on the manifest --------------------------------------------
+
+
+def test_manifest_records_bridge_info_directed_and_undirected(tmp_path):
+    """One BridgeInfo per declared bridge with the directed flag, the
+    two connected dim names, and the realized on-disk row count."""
+    import yaml as _yaml
+
+    EDU_YAML = ROOT / "plotsim" / "configs" / "sample_education.yaml"
+    base = _yaml.safe_load(EDU_YAML.read_text(encoding="utf-8"))
+    base["bridges"] = [
+        {
+            "name": "bridge_reports_to",
+            "connects": ["dim_student", "dim_student"],
+            "cardinality": {"min": 1, "max": 2},
+            "directed": True,
+            "metrics": [],
+        },
+        {
+            "name": "bridge_peer_match",
+            "connects": ["dim_student", "dim_student"],
+            "cardinality": {"min": 1, "max": 2},
+            "directed": False,
+            "metrics": [],
+        },
+    ]
+    cfg_path = tmp_path / "edu_self_join.yaml"
+    cfg_path.write_text(_yaml.safe_dump(base, sort_keys=False), encoding="utf-8")
+
+    cfg = load_config(cfg_path)
+    rng = np.random.default_rng(cfg.seed)
+    tables, state = generate_tables_with_state(cfg, rng)
+    manifest = build_manifest(
+        cfg,
+        state.trajectories,
+        tables,
+        scd_state=state.scd,
+        bridge_state=state.bridges,
+    )
+    by_name = {b.name: b for b in manifest.bridges}
+    assert set(by_name) == {"bridge_reports_to", "bridge_peer_match"}
+    assert by_name["bridge_reports_to"].directed is True
+    assert by_name["bridge_peer_match"].directed is False
+    for info in manifest.bridges:
+        assert info.left_dim == "dim_student"
+        assert info.right_dim == "dim_student"
+        assert info.association_count == len(tables[info.name])

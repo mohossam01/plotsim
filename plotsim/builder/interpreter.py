@@ -1701,6 +1701,7 @@ def _translate_bridges(
                 connects=[b.left, b.right],
                 cardinality=BridgeCardinality(min=b.cardinality[0], max=b.cardinality[1]),
                 trajectory_driven=True,
+                directed=b.directed,
                 metrics=bridge_metrics,
             )
         )

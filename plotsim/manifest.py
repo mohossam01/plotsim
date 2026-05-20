@@ -293,6 +293,34 @@ class EventFiring(_ManifestBase):
     period_indices: list[int]
 
 
+class BridgeInfo(_ManifestBase):
+    """Per-bridge config + realized-shape summary.
+
+    Recorded once per declared bridge, separate from
+    ``BridgeAssociationRecord`` (which is per-(bridge, entity)). Carries
+    the bridge's static config surface (``directed`` flag, the two
+    connected dim names) and the realized count of bridge rows on disk.
+
+    Downstream consumers reading the manifest can:
+
+      * Tell a directed bridge from an undirected one without round-
+        tripping to the source YAML — the ``directed`` flag determines
+        whether ``(A, B)`` and ``(B, A)`` count as the same edge.
+      * Recover the on-disk row count without re-opening the bridge
+        CSV (or its parquet/jsonl/sql sibling).
+      * Identify self-join bridges (``left_dim == right_dim``).
+
+    Empty bridges (zero associations) still emit a record so the
+    bridge's existence on the config is observable.
+    """
+
+    name: str
+    directed: bool
+    left_dim: str
+    right_dim: str
+    association_count: int
+
+
 class BridgeAssociationRecord(_ManifestBase):
     """M107: ground-truth M:M associations for one bridge × one entity.
 
@@ -881,6 +909,7 @@ class ManifestSchema(_ManifestBase):
     trajectory_samples: list[TrajectorySample]
     event_firings: list[EventFiring]
     scd_events: list[SCDEvent] = []
+    bridges: list[BridgeInfo] = Field(default_factory=list)
     bridge_associations: list[BridgeAssociationRecord] = []
     quality_injections: list[QualityInjection] = []
     # M109: filled by ``output.write_tables`` right before the manifest
@@ -2012,6 +2041,20 @@ def build_manifest(
                     )
                 )
 
+    bridges_info: list[BridgeInfo] = []
+    for bridge in sorted(config.bridges, key=lambda b: b.name):
+        bridge_df = tables.get(bridge.name)
+        association_count = int(len(bridge_df)) if bridge_df is not None else 0
+        bridges_info.append(
+            BridgeInfo(
+                name=bridge.name,
+                directed=bool(bridge.directed),
+                left_dim=bridge.connects[0],
+                right_dim=bridge.connects[1],
+                association_count=association_count,
+            )
+        )
+
     # M111: read the load-time projection record off the config's private
     # attribute. ``None`` for runs whose user-specified matrix was already
     # PD (validator never set it); a non-empty list for runs where Higham
@@ -2307,6 +2350,7 @@ def build_manifest(
         trajectory_samples=trajectory_samples,
         event_firings=event_firings,
         scd_events=scd_events,
+        bridges=bridges_info,
         bridge_associations=bridge_associations,
         quality_injections=[],
         correlation_adjustments=correlation_adjustments,
@@ -2354,6 +2398,7 @@ __all__ = [
     "MANIFEST_FILENAME",
     "MANIFEST_SCHEMA_VERSION",
     "BridgeAssociationRecord",
+    "BridgeInfo",
     "ActiveWindow",
     "CausalEdge",
     "CorrelationAdjustment",

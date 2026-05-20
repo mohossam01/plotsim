@@ -4315,6 +4315,13 @@ def build_bridge_tables(
 
         first_fk_col = _bridge_fk_col_name(first_dim_tbl, scd_state)
         second_fk_col = _bridge_fk_col_name(second_dim_tbl, scd_state)
+        # Self-join: both FK columns would otherwise share a name; suffix
+        # with ``_a`` / ``_b`` so the bridge DataFrame stays well-formed.
+        # Convention shared with ``validate_bridge_integrity`` so the
+        # validator's column lookups land on the same names.
+        if first_dim_name == second_dim_name:
+            first_fk_col = f"{first_fk_col}_a"
+            second_fk_col = f"{second_fk_col}_b"
         if first_fk_col == second_fk_col:
             raise RuntimeError(
                 f"build_bridge_tables: bridge {bridge.name!r} would emit two "
@@ -4340,10 +4347,11 @@ def build_bridge_tables(
             )
             associations[bridge.name] = []
             continue
-        n_pool = len(second_pool)
 
+        is_self_join = first_dim_name == second_dim_name
         rows: list[dict[str, Any]] = []
         bridge_assoc_list: list[BridgeAssociation] = []
+        seen_undirected: set[tuple[Any, Any]] = set()
         for entity in config.entities:
             traj = trajectories.get(entity.name)
             if traj is None:
@@ -4352,7 +4360,16 @@ def build_bridge_tables(
                     f"trajectory; bridge cardinality is trajectory-driven"
                 )
             mean_position = float(np.mean(traj))
-            n = _compute_bridge_cardinality(bridge, mean_position, n_pool, rng)
+            first_fk_val = first_fk_by_entity[entity.name]
+            # Self-join: drop the entity's own FK from its candidate pool
+            # so a row never targets itself. ``second_pool`` order is
+            # preserved otherwise (deterministic enumeration the RNG walks).
+            if is_self_join:
+                entity_pool = [fk for fk in second_pool if fk != first_fk_val]
+            else:
+                entity_pool = second_pool
+            entity_pool_len = len(entity_pool)
+            n = _compute_bridge_cardinality(bridge, mean_position, entity_pool_len, rng)
 
             if n == 0:
                 bridge_assoc_list.append(
@@ -4364,8 +4381,8 @@ def build_bridge_tables(
                 )
                 continue
 
-            picked_idx = rng.choice(n_pool, size=n, replace=False)
-            picked_targets = [second_pool[int(i)] for i in picked_idx]
+            picked_idx = rng.choice(entity_pool_len, size=n, replace=False)
+            picked_targets = [entity_pool[int(i)] for i in picked_idx]
             bridge_assoc_list.append(
                 BridgeAssociation(
                     entity=entity.name,
@@ -4374,8 +4391,12 @@ def build_bridge_tables(
                 )
             )
 
-            first_fk_val = first_fk_by_entity[entity.name]
             for target in picked_targets:
+                if not bridge.directed:
+                    key = tuple(sorted([first_fk_val, target]))
+                    if key in seen_undirected:
+                        continue
+                    seen_undirected.add(key)
                 row: dict[str, Any] = {
                     first_fk_col: first_fk_val,
                     second_fk_col: target,

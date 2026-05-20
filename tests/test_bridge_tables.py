@@ -73,10 +73,27 @@ def test_bridge_table_config_rejects_per_period_dim():
         PlotsimConfig(**cfg)
 
 
-def test_bridge_table_config_rejects_self_join():
+def test_bridge_table_config_accepts_self_join():
+    """Self-join bridges express M:N within one dim (manager hierarchy,
+    referrals, collaborators). The validator must accept the config and
+    let the engine handle self-exclusion at sampling time."""
     cfg = _base_education_dict()
     cfg["bridges"][0]["connects"] = ["dim_student", "dim_student"]
-    with pytest.raises(ValidationError, match="distinct dim tables"):
+    cfg["bridges"][0]["cardinality"] = {"min": 1, "max": 2}
+    parsed = PlotsimConfig(**cfg)
+    assert parsed.bridges[0].connects == ["dim_student", "dim_student"]
+    assert parsed.bridges[0].directed is True
+
+
+def test_bridge_self_join_cardinality_max_above_pool_minus_one_rejected():
+    """Self-join self-exclusion: ``cardinality.max`` must be at most
+    ``len(entities) - 1`` (an entity cannot target itself). The
+    education template has 3 entities, so a self-join bridge with
+    ``max=3`` exceeds the self-excluded pool size of 2."""
+    cfg = _base_education_dict()
+    cfg["bridges"][0]["connects"] = ["dim_student", "dim_student"]
+    cfg["bridges"][0]["cardinality"] = {"min": 1, "max": 3}
+    with pytest.raises(ValidationError, match="cardinality.max"):
         PlotsimConfig(**cfg)
 
 
@@ -458,3 +475,64 @@ def test_build_bridge_tables_empty_config_returns_empty():
     bridge_keys = [k for k in tables if k.startswith("bridge_")]
     assert bridge_keys == []
     assert state.bridges.is_empty
+
+
+# ---------------------------------------------------------------------------
+# Self-join bridges (manager hierarchy, referrals, collaborators)
+# ---------------------------------------------------------------------------
+
+
+def _self_join_education_dict(*, directed: bool, cardinality_max: int) -> dict:
+    """Mutate the education template so its bridge connects dim_student to itself."""
+    cfg = _base_education_dict()
+    cfg["bridges"][0]["connects"] = ["dim_student", "dim_student"]
+    cfg["bridges"][0]["cardinality"] = {"min": 1, "max": cardinality_max}
+    cfg["bridges"][0]["directed"] = directed
+    return cfg
+
+
+def test_bridge_self_join_directed_no_self_targets_and_suffixed_columns():
+    """Directed self-join: each entity reports to up to N others (never
+    itself); FK columns are suffixed ``_a`` / ``_b`` so the two
+    same-named PKs don't collide."""
+    cfg_dict = _self_join_education_dict(directed=True, cardinality_max=2)
+    cfg = PlotsimConfig(**cfg_dict)
+    tables, state = generate_tables_with_state(cfg)
+    bridge_df = tables[cfg.bridges[0].name]
+    assert "student_dim_row_id_a" in bridge_df.columns
+    assert "student_dim_row_id_b" in bridge_df.columns
+    self_rows = bridge_df[bridge_df["student_dim_row_id_a"] == bridge_df["student_dim_row_id_b"]]
+    assert self_rows.empty, "self-join must exclude entities from their own pool"
+    assert not bridge_df.duplicated(subset=["student_dim_row_id_a", "student_dim_row_id_b"]).any()
+    report = validate_tables(cfg, tables)
+    bridge_errs = [e for e in report.errors if e.check == "bridge_integrity"]
+    assert bridge_errs == []
+    assert cfg.bridges[0].name in state.bridges.bridges
+
+
+def test_bridge_self_join_undirected_collapses_a_b_to_single_row():
+    """Undirected self-join: ``(A, B)`` and ``(B, A)`` are the same edge.
+    The engine deduplicates by ``tuple(sorted([first, second]))`` so
+    each unordered pair appears at most once in the output."""
+    cfg_dict = _self_join_education_dict(directed=False, cardinality_max=2)
+    cfg = PlotsimConfig(**cfg_dict)
+    tables, _ = generate_tables_with_state(cfg)
+    bridge_df = tables[cfg.bridges[0].name]
+    self_rows = bridge_df[bridge_df["student_dim_row_id_a"] == bridge_df["student_dim_row_id_b"]]
+    assert self_rows.empty
+    sorted_keys = [
+        tuple(sorted([row["student_dim_row_id_a"], row["student_dim_row_id_b"]]))
+        for _, row in bridge_df.iterrows()
+    ]
+    assert len(sorted_keys) == len(
+        set(sorted_keys)
+    ), f"undirected mode must collapse A-B and B-A: {sorted_keys}"
+
+
+def test_bridge_self_join_directed_default_is_true():
+    """``directed`` defaults to ``True`` on engine-direct configs so
+    historical behavior is preserved for any future self-join."""
+    cfg_dict = _self_join_education_dict(directed=True, cardinality_max=2)
+    del cfg_dict["bridges"][0]["directed"]
+    cfg = PlotsimConfig(**cfg_dict)
+    assert cfg.bridges[0].directed is True
