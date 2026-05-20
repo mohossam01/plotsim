@@ -62,7 +62,7 @@ __all__ = [
 ]
 
 
-# SEC-02: SQL-safe identifier pattern applied to Table.name and Column.name.
+# SQL-safe identifier pattern applied to Table.name and Column.name.
 # Leading underscore or letter, then letters / digits / underscores, capped at
 # 128 characters. Rejects anything that could escape the output sandbox via
 # filesystem path construction (``../foo``, ``/etc/passwd``) and anything that
@@ -405,7 +405,7 @@ class RangeSource(_Frozen):
     constant column (single draw collapses to ``min``); the validator
     permits this rather than error, matching numpy's behavior.
 
-    0.6-M19 Fix 2: introduced as a structured alternative to
+    Structured alternative to
     ``faker.pyfloat`` / ``faker.random_int`` for cases where the
     author wants an explicit numeric range rather than Faker's
     default bounds. Use ``faker.random_int`` for the legacy unbounded
@@ -634,7 +634,7 @@ class NestedSource(_Frozen):
     one of those dtypes that uses any other source is rejected — nested
     cells need the dedicated builder path.
 
-    Scope (V1): one level of nesting. Struct fields are primitive
+    Scope: one level of nesting. Struct fields are primitive
     (``int`` / ``float`` / ``string`` / ``boolean``); array elements are
     primitive. No struct-of-struct, array-of-struct, or nested-of-nested.
     The cell builder draws a value per field/element from a seeded RNG so
@@ -908,7 +908,7 @@ class Domain(_Frozen):
     entity_label: str
 
 
-# Category B / SEC-06: per-granularity span ceilings. Matches the envelope
+# Per-granularity span ceilings. Matches the envelope
 # measured in plotsim-scalability-report.md §6: monthly/weekly get 30 years,
 # daily gets 10 years (daily is the granularity that dominates period counts
 # and was observed to time out at long spans in the benchmark).
@@ -940,7 +940,7 @@ _CELL_HARD_CEILING = 50_000_000
 def _resolve_cell_budget(config_override: Optional[int] = None) -> int:
     """Return the effective soft budget. ``0`` disables the soft gate.
 
-    Precedence (M7):
+    Precedence:
 
       1. Explicit ``OutputConfig.cell_budget`` field if not ``None``.
       2. ``PLOTSIM_CELL_BUDGET`` environment variable.
@@ -973,15 +973,15 @@ def _allow_large_dataset() -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-# F10 (M102): granularity-aware ``causal_lag.lag_periods`` ceilings.
+# Granularity-aware ``causal_lag.lag_periods`` ceilings.
 # Period count corresponds to ~10 years of lag at each granularity —
 # tight enough to keep the lag-buffer per-period work bounded and to
 # reject obviously-misconfigured values (e.g. 5,000 monthly = 416
 # years), wide enough to let daily configs configure quarterly /
-# semi-annual / multi-year lags that the previous flat ``le=120`` cap
-# blocked. Pre-F10 the field-level cap was a uniform 120, which read
-# as "≈ 4 months at daily, 10 years at monthly" — granularity-blind in
-# either direction. The field-level cap is now relaxed to the daily
+# semi-annual / multi-year lags that a flat ``le=120`` cap would
+# block. The field-level cap is now a sanity bound that reads
+# uniformly across granularities, leaving the granularity-specific bound
+# to the model-level validator. The field-level cap sits at the daily
 # maximum; ``PlotsimConfig._lag_periods_within_granularity_limit``
 # enforces the per-granularity bound at the model level so the error
 # names which granularity rejected the value.
@@ -1190,7 +1190,7 @@ class CausalLag(_Frozen):
     """
 
     driver: str
-    # F10 (M102): field-level cap relaxed to a sanity bound above the
+    # Field-level cap is a sanity bound above the
     # daily-granularity maximum. The authoritative per-granularity
     # bound is enforced at the model level by
     # PlotsimConfig._cross_reference_integrity, which produces a
@@ -1200,7 +1200,7 @@ class CausalLag(_Frozen):
     # constructed outside a PlotsimConfig.
     lag_periods: int = Field(ge=1, le=10_000)
     blend_weight: float = Field(default=1.0, ge=0.0, le=1.0)
-    # 0.6-M9b: opt-in adstock-style decay over a window.
+    # Adstock decay: opt-in adstock-style decay over a window.
     decay: bool = False
     decay_window: Optional[int] = Field(default=None, ge=1, le=10_000)
     decay_kernel: Literal["geometric", "linear"] = "geometric"
@@ -1278,7 +1278,7 @@ class CurveSegment(_Frozen):
 class MetricOverride(_Frozen):
     distribution: Optional[Distribution] = None
     params: Optional[dict[str, float]] = None
-    # M114: per-archetype value range override. When present, this range
+    # Per-archetype value range override. When present, this range
     # replaces the global ``Metric.value_range`` for entities assigned to
     # the owning archetype — the threading happens in
     # ``plotsim.metrics._apply_archetype_overrides``. The override range
@@ -1344,11 +1344,11 @@ class Entity(_Frozen):
     archetype: str
     # ``size`` is the sub-entity dim row multiplier on engine-direct configs:
     # one ``Entity(size=50)`` produces 50 rows in any per_entity dim's child
-    # sub-entity (variable-grain) dim. The builder path (M117) instead emits
+    # sub-entity (variable-grain) dim. The builder path instead emits
     # ``size=1`` for every expanded entity and pushes the row multiplier onto
     # ``Table.count``; the two compose multiplicatively in
     # ``dimensions.build_dim_subentity``, so engine-direct configs keep their
-    # pre-M117 semantics unchanged.
+    # engine-direct semantics unchanged.
     size: int = Field(ge=1, le=5_000)
     overrides: Optional[EntityOverrides] = None
     # FIX-04: per-cohort cross-dim FK anchoring. Maps a child column name
@@ -1357,24 +1357,24 @@ class Entity(_Frozen):
     # Use case: bind expansion-champion accounts to the enterprise plan,
     # connecting archetype narrative to reference data.
     cross_dim_fks: dict[str, str] = Field(default_factory=dict)
-    # M119: per-entity seasonal sensitivity. Multiplies the global
+    # Per-entity seasonal sensitivity. Multiplies the global
     # ``SeasonalEffect.strength`` (and the metric's sensitivity) at each
     # period in the effect's months. ``1.0`` follows global exactly,
     # ``0.0`` is immune, negatives invert. Builder users typically set
     # this on a ``SegmentInput``; the interpreter copies the value onto
     # every expanded entity in that segment.
     seasonal_sensitivity: float = 1.0
-    # 0.6-M8a: per-entity arrival period (cold-start). ``0`` (default) =
-    # entity is present for the full window — preserves pre-M8a behaviour
+    # Cold-start surface: per-entity arrival period. ``0`` (default) =
+    # entity is present for the full window — the default lane runs
     # byte-for-byte. ``k > 0`` = entity is dormant for periods ``[0, k)``
     # (trajectory NaN-filled, fact rows dropped) and active from period
     # ``k`` onward, with the archetype's full curve playing out across
     # the entity's own active window. ``dim_<entity>`` always includes
     # the entity regardless of arrival period.
     start_period: int = Field(default=0, ge=0)
-    # 0.6-M8c: treatment / control assignment for A/B test datasets.
+    # Treatment surface: treatment / control assignment for A/B test datasets.
     #
-    # Three independent fields (all defaults reproduce pre-M8c output
+    # Three independent fields (all defaults reproduce the historical-lane output
     # byte-for-byte):
     #
     #   * ``treatment_group`` — optional string label. Used by the manifest
@@ -1397,7 +1397,7 @@ class Entity(_Frozen):
     #     effective-position evaluation; every other metric in the same
     #     period sees ``treatment_shift=0.0`` and is byte-identical to its
     #     control-arm draw. ``None`` (default) = trajectory-wide application
-    #     (every metric sees the lift, the pre-M24 behaviour). The named
+    #     (every metric sees the lift, the trajectory-wide lane). The named
     #     metric must exist in ``config.metrics``; the validator
     #     ``validate_treatment_assignments`` enforces this at load time.
     #
@@ -1554,13 +1554,13 @@ class Column(_Frozen):
     # column's date values may legitimately fall outside ``time_window``
     # (hire dates, birth dates, trial-ended-before-start). Default False.
     allow_outside_window: bool = False
-    # M106: when present, this column carries SCD Type 2 labels. Must be
+    # SCD Type 2: when present, this column carries SCD Type 2 labels. Must be
     # paired with ``source: "scd_type2"`` (validated by ``_scd_pairing``).
     # The trigger metric, thresholds, and labels live on the nested model;
     # the engine in ``plotsim.tables`` consumes ``scd_type2.thresholds``
     # and ``scd_type2.labels`` to expand the dim into versioned rows.
     scd_type2: Optional[SCDType2Config] = None
-    # M114: per-entity value pool. Keys are ``Entity.name`` values that
+    # Per-entity value pool. Keys are ``Entity.name`` values that
     # produce rows in this dim table; each entity's row(s) get a value
     # sampled from its list. Must be paired with ``source: "pool:<name>"``
     # (validated by ``_pool_pairing``); entity coverage is enforced
@@ -1572,7 +1572,7 @@ class Column(_Frozen):
     # placement are enforced cross-model in
     # ``plotsim.validation.validate_narrative_columns``.
     narrative: Optional["NarrativeConfig"] = None
-    # 0.6-M14c: nested column type — struct or array. Both fields are
+    # Nested column types: struct or array. Both fields are
     # paired with ``source: "nested"`` and ``dtype: "struct"`` /
     # ``dtype: "array"`` respectively (validated by ``_nested_pairing``).
     # ``nested_schema`` maps struct field names → primitive type words
@@ -1582,7 +1582,7 @@ class Column(_Frozen):
     # primitive values; the cell builder generates a Python list of
     # ``array_length`` values of ``array_element_type`` per row.
     # Output writer: Parquet uses native nested schema (pyarrow); CSV
-    # serializes via ``json.dumps``. V1 supports one level of nesting only.
+    # serializes via ``json.dumps``. One level of nesting is supported.
     nested_schema: Optional[dict[str, str]] = None
     array_element_type: Optional[str] = None
     array_length: Optional[int] = Field(default=None, ge=1, le=100)
@@ -1724,7 +1724,7 @@ class Column(_Frozen):
 
     @model_validator(mode="after")
     def _range_dtype(self) -> "Column":
-        """0.6-M19 Fix 2: ``range:<min>:<max>`` source requires
+        """``range:<min>:<max>`` source requires
         ``dtype: int`` or ``dtype: float`` — string / id / date /
         boolean / struct / array columns have no meaningful uniform
         draw between numeric bounds. Fail at load rather than emit
@@ -1758,7 +1758,7 @@ class Column(_Frozen):
         Primitive types inside ``nested_schema`` and ``array_element_type``
         are restricted to ``int`` / ``float`` / ``string`` / ``boolean``.
         Nested-of-nested (struct-of-struct, array-of-struct, ...) is
-        rejected — V1 supports one level of nesting only.
+        rejected — one level of nesting is supported.
         """
         from plotsim._types import is_nested_primitive
 
@@ -1810,7 +1810,7 @@ class Column(_Frozen):
                         f"column {self.name!r} nested_schema field "
                         f"{field_name!r} has type {field_type!r}; valid "
                         f"primitive types are int / float / string / boolean "
-                        f"(nested-of-nested not supported in V1)"
+                        f"(nested-of-nested not supported)"
                     )
 
         # Array-specific shape.
@@ -1872,7 +1872,7 @@ _TABLE_TYPE_PREFIXES: tuple[str, ...] = ("dim_", "fct_", "evt_")
 
 
 def _strip_table_type_prefix(name: str) -> str:
-    """0.6-M19 Fix 8: drop the ``dim_`` / ``fct_`` / ``evt_`` prefix
+    """Drop the ``dim_`` / ``fct_`` / ``evt_`` prefix
     so PK-prefix derivation works off the semantic name (``orders``
     rather than ``fct_orders``)."""
     for prefix in _TABLE_TYPE_PREFIXES:
@@ -1882,7 +1882,7 @@ def _strip_table_type_prefix(name: str) -> str:
 
 
 def _table_uses_sequential_pk(tbl: "Table") -> bool:
-    """0.6-M19 Fix 8: whether a table's PK column gets a sequential
+    """Whether a table's PK column gets a sequential
     ``<prefix>-NNNN`` value at generation time.
 
     Excludes:
@@ -1895,7 +1895,7 @@ def _table_uses_sequential_pk(tbl: "Table") -> bool:
       * Bridge tables — composite from the two connected entity FKs.
 
     Includes every other dim, every event, and variable-grain /
-    per_parent_row facts (the M18 child-grain).
+    per_parent_row facts (the parent-child child-grain).
     """
     if tbl.name == "dim_date":
         return False
@@ -1916,7 +1916,7 @@ class Table(_Frozen):
     primary_key: str | list[str]
     foreign_keys: list[str] = Field(default_factory=list)
     row_count_source: Optional[str] = None
-    # M117: sub-entity dim row multiplier. Composes multiplicatively with
+    # Sub-entity dim row multiplier. Composes multiplicatively with
     # ``Entity.size`` in ``dimensions.build_dim_subentity`` so a builder
     # config (every ``Entity(size=1)``) with ``Table.count=3`` and an
     # engine-direct config (``Entity.size=50``, ``Table.count=1`` default)
@@ -1924,16 +1924,16 @@ class Table(_Frozen):
     # meaningful on variable-grain dim tables — rejected at load on any
     # other type/grain.
     count: int = Field(default=1, ge=1)
-    # 0.6-M9c: opt-in fact-side CDC. When True, the fact picks up three
+    # Fact-side CDC: opt-in. When True, the fact picks up three
     # audit columns at generation time: ``_inserted_at``, ``_updated_at``
     # (both ISO period strings derived from each row's date_key via
     # ``dim_date``), and ``_op`` (``"I"`` for the initial insert,
     # ``"U"`` for rows mutated by a column-level quality issue
     # post-generation). Only valid on fact tables — rejected at load
     # on dim/event/bridge by ``_cdc_only_on_fact``. Default False
-    # preserves pre-M9c output byte-for-byte.
+    # the default (cdc=False) lane keeps output byte-identical.
     cdc: bool = False
-    # 0.6-M14b: opt-in log-file companion writer for event tables. When
+    # Log-file companion writer: opt-in for event tables. When
     # ``log_format`` is set on an event table, ``write_tables`` formats
     # each event row through the template (Python ``str.format`` against
     # the row's column dict) and writes one ``.log`` file per event
@@ -1944,10 +1944,10 @@ class Table(_Frozen):
     # ``<table_name>.log``). Both fields are valid only on event
     # tables — rejected at load on fact/dim/bridge by
     # ``_log_format_only_on_event``. Default ``None`` preserves
-    # pre-M14b output byte-for-byte.
+    # the default (log_format=None) lane keeps output byte-identical.
     log_format: Optional[str] = None
     log_filename: Optional[str] = None
-    # 0.6-M18: parent/child fact grain. ``parent_table`` names the parent
+    # Parent/child fact grain. ``parent_table`` names the parent
     # fact for a ``per_parent_row``-grain child; ``children_per_row`` is
     # the inclusive ``(min, max)`` fan-out range drawn per parent row.
     # Both required when ``grain == "per_parent_row"`` and rejected
@@ -1956,7 +1956,7 @@ class Table(_Frozen):
     # declared.
     parent_table: Optional[str] = None
     children_per_row: Optional[tuple[int, int]] = None
-    # 0.6-M19 Fix 8: explicit override for the per-row sequential PK
+    # Explicit override for the per-row sequential PK
     # prefix. When ``None`` (default), the engine derives the prefix
     # from the table name's first character after stripping the
     # ``dim_`` / ``fct_`` / ``evt_`` type prefix. If two tables would
@@ -1980,7 +1980,7 @@ class Table(_Frozen):
     @field_validator("pk_prefix")
     @classmethod
     def _pk_prefix_format(cls, v: Optional[str]) -> Optional[str]:
-        """0.6-M19 Fix 8: validate explicit ``pk_prefix`` is a short
+        """Validate explicit ``pk_prefix`` is a short
         alphanumeric token. Leading letter avoids ID-as-number
         ambiguity in CSV/SQL; the 12-char cap keeps emitted PKs
         readable (``orders-0001`` is fine; ``some_really_long_thing-
@@ -2037,7 +2037,7 @@ class Table(_Frozen):
 
     @model_validator(mode="after")
     def _row_count_source_only_on_event_or_variable_fact(self) -> "Table":
-        # 0.6-M18: row_count_source is now also valid on variable-grain
+        # row_count_source is also valid on variable-grain
         # fact tables (the parent of a per_parent_row child). Reject on
         # any other shape so a stray field on a per_entity_per_period
         # fact fails loud instead of silently no-op'ing.
@@ -2076,7 +2076,7 @@ class Table(_Frozen):
 
     @model_validator(mode="after")
     def _cdc_only_on_fact(self) -> "Table":
-        # 0.6-M9c: ``cdc=True`` is fact-side audit columns. Dims have
+        # ``cdc=True`` is fact-side audit columns. Dims have
         # SCD Type 2 / Type 1 for analogous semantics; events and
         # bridges are not in scope. Reject at load to flag the
         # mis-configuration with a clear message.
@@ -2091,7 +2091,7 @@ class Table(_Frozen):
 
     @model_validator(mode="after")
     def _log_format_only_on_event(self) -> "Table":
-        # 0.6-M14b: ``log_format`` / ``log_filename`` are event-side
+        # ``log_format`` / ``log_filename`` are event-side
         # only — fact/dim/bridge tables don't have the "one row per
         # discrete event" shape that a log file expresses. Reject at
         # load. Either field set on a non-event table is the
@@ -2118,7 +2118,7 @@ class Table(_Frozen):
 
     @model_validator(mode="after")
     def _per_parent_row_field_pairing(self) -> "Table":
-        # 0.6-M18: ``parent_table`` and ``children_per_row`` are required
+        # ``parent_table`` and ``children_per_row`` are required
         # on per_parent_row tables and rejected everywhere else. The
         # paired-fields discipline matches SCD / pool / narrative — the
         # grain selects the dispatch and the fields parameterize it; one
@@ -2180,12 +2180,12 @@ class Table(_Frozen):
 
     @model_validator(mode="after")
     def _variable_grain_fact_no_metric_columns(self) -> "Table":
-        # 0.6-M18: variable-grain fact tables are designed for parents
+        # Variable-grain fact tables are designed for parents
         # of per_parent_row children (orders/header records). Metric
         # columns at this grain would mean "one metric value per
         # discrete instance" which doesn't compose cleanly with the
         # trajectory-first invariant (multiple rows per (entity, period)
-        # share one trajectory position). M18 forbids ``metric:`` sources
+        # share one trajectory position). The parent-child grain forbids ``metric:`` sources
         # on variable-grain facts; per-instance metrics belong on the
         # child fact table (one row per discrete instance is exactly
         # what per_parent_row delivers). Deferred to a future mission
@@ -2400,7 +2400,7 @@ class QualityIssue(_Frozen):
     target_columns: list[str] = Field(min_length=1, max_length=100)
     rate: float = Field(ge=0.0, le=1.0)
     seed_offset: int = Field(default=0, ge=0, le=2**31 - 1)
-    # 0.6-M9a: volume_anomaly extras. ``mode`` picks spike (duplicate
+    # Volume-anomaly extras. ``mode`` picks spike (duplicate
     # rows whose period matches) vs drop (remove them). Either
     # ``target_period`` (single int) or ``target_periods`` (list) names
     # the period(s) to corrupt — exactly one of the two must be set
@@ -2505,7 +2505,7 @@ class CorrelationPair(_Frozen):
 
 
 class CorrelationPhase(_Frozen):
-    """0.6-M11: a window over the time axis with its own correlation matrix.
+    """A window over the time axis with its own correlation matrix.
 
     Phases declare per-window correlation pairs that override the baseline
     ``PlotsimConfig.correlations`` for periods inside ``[start_period,
@@ -2521,8 +2521,8 @@ class CorrelationPhase(_Frozen):
     correlation set).
 
     Engine treatment per phase: each phase's ``correlations`` list runs
-    through the same M120 trajectory-aware compensation (when
-    ``compensate_correlations=True``) and M111 Higham nearest-PD
+    through the same trajectory-aware compensation (when
+    ``compensate_correlations=True``) and Higham nearest-PD
     projection that the baseline list goes through, independently. Each
     phase produces its own Cholesky factor; the engine resolves the
     active factor per period at sample time.
@@ -2547,14 +2547,14 @@ class NoiseConfig(_Frozen):
     gaussian_sigma: float = Field(default=0.0, ge=0.0, le=5.0)
     outlier_rate: float = Field(default=0.0, ge=0.0, le=1.0)
     mcar_rate: float = Field(default=0.0, ge=0.0, le=1.0)
-    # 0.6-M22: when True, the gaussian branch scales its standard deviation
+    # Heteroscedastic noise: when True, the gaussian branch scales its standard deviation
     # by the entity's current trajectory position (in [0, 1]) instead of by
     # ``abs(value)``. Higher-position cells receive proportionally larger
     # noise; position-zero cells receive zero gaussian noise. Outlier and
     # MCAR rates are unaffected. Default False preserves the multiplicative-
     # on-magnitude behavior bit-for-bit.
     scale_with_trajectory: bool = False
-    # 0.6-M23: distribution family for the additive jitter branch. ``"gaussian"``
+    # Heavy-tailed noise families: distribution family for the additive jitter branch. ``"gaussian"``
     # (default) preserves the historical ``rng.normal`` draw byte-for-byte.
     # ``"student_t"`` draws from a Student-t distribution scaled by ``scale``
     # (heavier tails — outlier-prone residuals without explicit outlier
@@ -2564,7 +2564,7 @@ class NoiseConfig(_Frozen):
     # scale is the same value the gaussian branch would have used, just
     # parameterizing a different family.
     noise_family: Literal["gaussian", "student_t", "laplace"] = "gaussian"
-    # 0.6-M23: degrees-of-freedom parameter for ``noise_family="student_t"``.
+    # Degrees-of-freedom parameter for ``noise_family="student_t"``.
     # Lower values produce heavier tails; ``df=1`` is the Cauchy limit (no
     # finite mean). Validator below requires this be set (and >= 1.0) when
     # the family is ``student_t``, and absent for every other family.
@@ -2717,8 +2717,8 @@ class OutputConfig(_Frozen):
     that omit ``format`` (or set ``format: csv``) write ``.csv`` files.
     Parquet output is column-typed and typically 5-10x smaller on the
     bundled templates; the engine path is identical, only the on-disk
-    encoding differs. JSONL (0.6-M16b) writes newline-delimited JSON for
-    streaming-ingestion / schema-on-read consumers. SQL (0.6-M16c)
+    encoding differs. JSONL writes newline-delimited JSON for
+    streaming-ingestion / schema-on-read consumers. SQL output
     writes a single ``data.sql`` file with dialect-aware DDL + batched
     INSERTs for database-exercise workflows (``psql < data.sql``,
     ``sqlite3 db.sqlite < data.sql``).
@@ -2752,7 +2752,7 @@ class OutputConfig(_Frozen):
     aggregates across all metrics and doesn't compose cleanly into the
     single-file SQL dump).
 
-    ``cell_budget`` (M7) is the per-config override of the soft
+    ``cell_budget`` is the per-config override of the soft
     cell-count gate enforced by ``_combined_scale_estimator``. ``None``
     (default) falls through to ``PLOTSIM_CELL_BUDGET`` env var, then
     to ``_CELL_SOFT_BUDGET_DEFAULT`` (2,000,000). ``0`` disables the
@@ -2763,7 +2763,7 @@ class OutputConfig(_Frozen):
     which is the contract the bundled ``lakehouse.yaml`` template
     documents for large-scale generation.
 
-    ``denormalized`` (0.6-M14a) opts into a wide-table companion
+    ``denormalized`` opts into a wide-table companion
     write: for each fact table, ``write_tables`` left-joins every
     FK'd dim onto the fact and emits ``<fct_name>_wide.{csv|parquet}``
     alongside the normalized output. Off by default so existing
@@ -2781,7 +2781,7 @@ class OutputConfig(_Frozen):
     via ``pyarrow.parquet.write_to_dataset``. Tables without the
     column are written as a single Parquet file unchanged. Default
     ``None`` preserves the single-file-per-table layout. The
-    streaming-Parquet row-group optimization (M121b) bypasses cleanly
+    streaming-Parquet row-group optimization bypasses cleanly
     when ``partition_by`` is set — partitioning is the user-visible
     knob, streaming is an internal memory tactic. The cross-table
     column-type check on the named partition column runs in
@@ -3000,7 +3000,7 @@ class StageSequence(_Frozen):
         return self
 
 
-# 0.6-M13: multi-source / overlap mode. Each `SourceDeclaration` describes
+# Multi-source / overlap layout. Each `SourceDeclaration` describes
 # one upstream system the engine emits a divergent copy of the canonical
 # per_entity dim for. The canonical `dim_<entity>` is unchanged; per-source
 # emissions land as `dim_<entity>_<source>` with name, key-scheme, and
@@ -3068,7 +3068,7 @@ class MultiSourceConfig(_Frozen):
     moves out of the teaching range called out in the mission spec.
 
     Default-empty ``PlotsimConfig.multi_source = None`` means the
-    feature is dormant — output is byte-identical to pre-0.6-M13.
+    feature is dormant — the default lane runs without multi-source emission.
     """
 
     sources: list[SourceDeclaration] = Field(min_length=2, max_length=5)
@@ -3094,7 +3094,7 @@ class PlotsimConfig(_Frozen):
     seed: int
     metrics: list[Metric] = Field(max_length=50)
     archetypes: list[Archetype] = Field(max_length=20)
-    # M117: cap raised from 100 → 100,000 to accommodate the builder's
+    # Entity cap is 100,000 to accommodate the builder's
     # per-segment expansion (one ``Entity(size=1)`` per row in the resulting
     # dim table). The combined-scale gate
     # (``_combined_scale_estimator``) still bounds runtime cell-count via
@@ -3106,11 +3106,11 @@ class PlotsimConfig(_Frozen):
     # given the 50-metric cap. Anything larger is either duplicates (rejected
     # at matrix assembly) or references to non-existent metrics.
     correlations: list[CorrelationPair] = Field(default_factory=list, max_length=1_225)
-    # 0.6-M11: time-varying correlations. Each phase declares its own
+    # Correlation phase windows: time-varying correlations. Each phase declares its own
     # CorrelationPair list active for the inclusive period window
     # ``[start_period, end_period]``. Empty default — configs without
-    # phases keep the single-Cholesky behavior (byte-identical to
-    # pre-M11). When non-empty, ``correlations`` is required as the
+    # phases run a single Cholesky over the baseline correlations (matching
+    # the empty-phases lane). When non-empty, ``correlations`` is required as the
     # baseline for any period not covered by a phase (validated by
     # ``_correlation_phases_require_baseline``). ``max_length=64``
     # accommodates monthly-granularity exercises (e.g. one phase per
@@ -3118,27 +3118,27 @@ class PlotsimConfig(_Frozen):
     correlation_phases: list[CorrelationPhase] = Field(default_factory=list, max_length=64)
     noise: NoiseConfig = Field(default_factory=NoiseConfig)
     output: OutputConfig
-    # M105: manifest emission. Default ``include=true`` so every ``plotsim
+    # Manifest emission. Default ``include=true`` so every ``plotsim
     # run`` lands a ``manifest.json`` next to the table files. Configs that
     # want to skip the file (microbenchmarks, sandboxed CI) set
     # ``manifest: {include: false}``.
     manifest: ManifestConfig = Field(default_factory=ManifestConfig)
     stages: Optional[StageSequence] = None
-    # M107: many-to-many bridge tables. Sit alongside ``tables`` (dim/fact/
+    # Many-to-many bridge tables. Sit alongside ``tables`` (dim/fact/
     # event) but in their own list so the existing Table model keeps its
     # grain and PK constraints untouched. Empty default — configs that
     # don't opt in pay zero cost.
     bridges: list[BridgeTableConfig] = Field(default_factory=list, max_length=20)
-    # M107: post-generation data-quality injection. Empty default; configs
-    # without quality_issues produce clean output identical to pre-M107
-    # baselines.
+    # Post-generation data-quality injection. Empty default; configs
+    # without quality_issues produce clean output identical to the no-injection
+    # default lane.
     quality: QualityConfig = Field(default_factory=QualityConfig)
-    # M108: per-entity flat feature table. Default ``enabled=false`` —
+    # Per-entity flat feature table. Default ``enabled=false`` —
     # configs that don't opt in produce no extra file. When opted in,
     # the writer emits ``_entity_features.csv`` (or ``.parquet``)
     # alongside the standard table set.
     entity_features: EntityFeaturesConfig = Field(default_factory=EntityFeaturesConfig)
-    # M109: temporal holdout split. Default ``enabled=false`` — configs
+    # Temporal holdout split. Default ``enabled=false`` — configs
     # without an opt-in produce no train/holdout companion files.
     # When enabled, every per_entity_per_period fact table gets two
     # extra files written, the manifest records the split, and entity
@@ -3149,8 +3149,8 @@ class PlotsimConfig(_Frozen):
     # dim/fact/event layers. String (``"en_US"``, ``"ja_JP"``) or list
     # (multi-locale mix). Default ``"en_US"`` preserves prior behavior.
     locale: str | list[str] = "en_US"
-    # M119: global seasonal modulation. Default empty list — configs without
-    # opt-in produce output byte-identical to pre-M119 baselines because the
+    # Global seasonal modulation. Default empty list — configs without
+    # opt-in produce output byte-identical to the no-seasonality lane because the
     # per-period summed strength is 0.0 and the metrics pipeline short-circuits
     # the modulation step. ``max_length=12`` matches the calendar-month domain.
     seasonal_effects: list[SeasonalEffect] = Field(
@@ -3158,8 +3158,8 @@ class PlotsimConfig(_Frozen):
         max_length=12,
     )
 
-    # 0.6-M13: multi-source / overlap mode. ``None`` (default) keeps output
-    # byte-identical to pre-M13: the dim builder skips the multi-source pass
+    # Multi-source / overlap layout. ``None`` (default) keeps output
+    # byte-identical to the single-source lane: the dim builder skips the multi-source pass
     # entirely. When set, the canonical ``dim_<entity>`` is still emitted;
     # each source declared under ``multi_source.sources`` produces an
     # additional ``dim_<entity>_<source>`` table with name typos, an
@@ -3169,8 +3169,8 @@ class PlotsimConfig(_Frozen):
     # ground-truth answer key for entity-resolution exercises.
     multi_source: Optional[MultiSourceConfig] = None
 
-    # M120: trajectory-aware correlation pre-compensation. Default ``false``
-    # for engine-direct configs so the bundled templates (and any pre-M120
+    # Trajectory-aware correlation pre-compensation. Default ``false``
+    # for engine-direct configs so the bundled templates (and any prior
     # YAML on disk) keep producing byte-identical CSV output. The builder
     # interpreter sets ``true`` explicitly so user-declared connections land
     # as table-wide correlations matching the configured signs and
@@ -3178,8 +3178,8 @@ class PlotsimConfig(_Frozen):
     # dominates the copula at mixed-archetype scale.
     compensate_correlations: bool = False
 
-    # M121: dual-path generation. ``serial`` walks entities one at a time
-    # through ``generate_entity_metrics`` (the pre-M121 hot path);
+    # Dual-path generation. ``serial`` walks entities one at a time
+    # through ``generate_entity_metrics`` (the scalar hot path);
     # ``vectorized`` groups entities by archetype and runs batched numpy
     # samplers + a batched copula across the entity axis at each period;
     # ``auto`` selects ``vectorized`` when the total entity count meets
@@ -3227,9 +3227,9 @@ class PlotsimConfig(_Frozen):
     # as the sibling attrs above.
     _bypass_fallback_counts: Optional[dict[str, int]] = PrivateAttr(default=None)
 
-    # 0.6-M5: stashed by ``plotsim.tables.generate_tables_with_state`` at
+    # Stashed by ``plotsim.tables.generate_tables_with_state`` at
     # the Cholesky-build site so ``plotsim.manifest.build_manifest`` can
-    # surface the projected (post-Higham, post-M120 compensation) coefficient
+    # surface the projected (post-Higham, post-compensation) coefficient
     # for every user-declared correlation pair. ``None`` for runs without
     # ``correlations`` configured. The companion ``_metric_correlation_order``
     # records the toposorted metric order used to assemble the matrix —
@@ -3239,7 +3239,7 @@ class PlotsimConfig(_Frozen):
     _projected_correlation_matrix: Optional[Any] = PrivateAttr(default=None)
     _metric_correlation_order: Optional[list[str]] = PrivateAttr(default=None)
 
-    # 0.6-M11: per-phase analogues of the three sibling stashes above.
+    # Per-phase analogues of the three sibling stashes above.
     # Each is keyed by phase index (0..len(correlation_phases)-1). The
     # baseline matrix continues to use the non-phase attrs. ``None`` when
     # the run has no ``correlation_phases``; an empty dict is reserved
@@ -3251,7 +3251,7 @@ class PlotsimConfig(_Frozen):
     _phase_correlation_compensations: Optional[dict[int, list[dict]]] = PrivateAttr(default=None)
     _phase_projected_correlation_matrices: Optional[dict[int, Any]] = PrivateAttr(default=None)
 
-    # 0.6-M13: per-(entity, source, dim_table) ground-truth mapping records
+    # Per-(entity, source, dim_table) ground-truth mapping records
     # produced by the dim builder when ``multi_source`` is set. ``None`` on
     # configs without multi-source (the default lane — keeps manifest's
     # ``source_entity_mappings`` empty). PrivateAttr because this is a per-run
@@ -3260,10 +3260,10 @@ class PlotsimConfig(_Frozen):
     # reasoning as the sibling adjustment / compensation stashes above.
     _source_entity_mappings: Optional[list[dict]] = PrivateAttr(default=None)
 
-    # 0.6-M19 Fix 8: cached map of ``table_name → resolved PK prefix``,
+    # Cached map of ``table_name → resolved PK prefix``,
     # populated by ``_resolve_pk_prefixes`` at load. Engine call sites
     # read via ``pk_prefix_for(table_name)`` rather than re-deriving
-    # the prefix inline (avoids the pre-fix collision pattern where
+    # the prefix inline (avoids the collision pattern where
     # ``fct_orders`` and ``fct_order_items`` both rendered ``o-0001``).
     _pk_prefixes: dict[str, str] = PrivateAttr(default_factory=dict)
 
@@ -3278,7 +3278,7 @@ class PlotsimConfig(_Frozen):
 
     @model_validator(mode="after")
     def _resolve_pk_prefixes(self) -> "PlotsimConfig":
-        """0.6-M19 Fix 8: compute the per-table PK prefix used by the
+        """Compute the per-table PK prefix used by the
         engine's sequential-PK builders. Two paths:
 
         * **Explicit** — ``Table.pk_prefix`` set on the table model.
@@ -3361,14 +3361,27 @@ class PlotsimConfig(_Frozen):
         stripped = _strip_table_type_prefix(table_name)
         return stripped[0] if stripped else "x"
 
+    @classmethod
+    def from_yaml(cls, path: "str | Path") -> "PlotsimConfig":
+        """Load engine-direct YAML and return a validated ``PlotsimConfig``.
+
+        The public counterpart to :func:`plotsim.create_from_yaml` for the
+        engine-direct YAML shape — the shape :func:`plotsim.write_tables`
+        emits as ``config.yaml`` alongside the generated dataset. Use this
+        to round-trip a written config back into memory; use
+        ``plotsim.create_from_yaml`` for builder-shape YAML (the
+        ``UserInput`` form templates ship in).
+        """
+        return load_config(path)
+
     @model_validator(mode="after")
     def _validate_partition_column(self) -> "PlotsimConfig":
-        """0.6-M16a: cross-table partition-column existence and dtype check.
+        """Cross-table partition-column existence and dtype check.
 
         When ``output.partition_by`` is set, at least one table must
         carry a matching column (otherwise the name is a typo and
         partitioning would silently no-op across the entire write).
-        A column matches either by literal name OR — 0.6-M19 Fix 5 —
+        A column matches either by literal name OR —
         by FK target: a column whose source is
         ``fk:<dim>.<partition_by>`` resolves to ``partition_by`` even
         though its local name differs (e.g. ``order_date`` on
@@ -3424,7 +3437,7 @@ class PlotsimConfig(_Frozen):
 
     @model_validator(mode="after")
     def _multi_source_requires_per_entity_dim(self) -> "PlotsimConfig":
-        """0.6-M13: gate ``multi_source`` on the presence of a per_entity dim.
+        """Gate ``multi_source`` on the presence of a per_entity dim.
 
         The per-source emission pass copies each per_entity dim and applies
         drift. Without at least one per_entity dim there's nothing to
@@ -3458,9 +3471,9 @@ class PlotsimConfig(_Frozen):
 
     @model_validator(mode="after")
     def _combined_scale_estimator(self) -> "PlotsimConfig":
-        """Category B Layer 2: detect multiplicative compounding at load.
+        """Detect multiplicative compounding at load.
 
-        Per-field bounds (Layer 1) don't catch configs where every field is
+        Per-field bounds don't catch configs where every field is
         within its cap but the product ``sum(entities.size) × period_count``
         is ruinously large. The scalability report (§6) identified that product
         as the dominant predictor of wall-clock and memory.
@@ -3476,7 +3489,7 @@ class PlotsimConfig(_Frozen):
           * ``cell_count`` > ``_CELL_HARD_CEILING``: ``ValueError``
             regardless of opt-in.
 
-        Soft budget precedence (M7): explicit ``output.cell_budget``
+        Soft budget precedence: explicit ``output.cell_budget``
         config field > ``PLOTSIM_CELL_BUDGET`` env var >
         ``_CELL_SOFT_BUDGET_DEFAULT``. ``0`` (via either surface)
         disables the soft gate. Opt-in is read from
@@ -3495,7 +3508,7 @@ class PlotsimConfig(_Frozen):
         peak_mb = (metrics_bytes + fact_bytes) / 1_000_000 + 100
 
         event_rows_upper = 0
-        # 0.6-M18: estimate per-table row counts for variable-grain
+        # Estimate per-table row counts for variable-grain
         # tables (event tables + variable-grain fact tables, both
         # routed through the proportional builder). Stash per-table
         # so the per_parent_row child fan-out can multiply against
@@ -3527,7 +3540,7 @@ class PlotsimConfig(_Frozen):
             variable_rows_by_table[tbl.name] = tbl_rows
             event_rows_upper += tbl_rows
 
-        # 0.6-M18: per_parent_row children fan out from parent rows by
+        # per_parent_row children fan out from parent rows by
         # the configured (min, max) range. Upper-bound estimate uses
         # the parent's row estimate × children_per_row_max. Parent
         # row estimate:
@@ -3726,10 +3739,10 @@ class PlotsimConfig(_Frozen):
         """
         if not self.entity_features.enabled:
             return self
-        # 0.6-M16c: entity_features doesn't compose into the single-file
+        # entity_features doesn't compose into the single-file
         # SQL dump — its per-entity wide-table shape mixes aggregates
         # across all metrics and breaks the dim/fact star schema that
-        # the SQL writer ships. Operator-stated scope decision at M16c
+        # the SQL writer ships. Operator-stated scope decision at the SQL-output
         # kickoff: reject the combination at load rather than silently
         # drop the file.
         if self.output.format == "sql":
@@ -3751,7 +3764,7 @@ class PlotsimConfig(_Frozen):
 
     @model_validator(mode="after")
     def _cold_start_active_periods_gate(self) -> "PlotsimConfig":
-        """0.6-M8b: load-time gate for cold-start ``Entity.start_period``.
+        """Load-time gate for cold-start ``Entity.start_period``.
 
         Every entity must have at least ``MIN_ACTIVE_PERIODS`` periods
         active (``start_period + MIN_ACTIVE_PERIODS <= n_periods``).
@@ -3773,7 +3786,7 @@ class PlotsimConfig(_Frozen):
 
     @model_validator(mode="after")
     def _treatment_assignments_gate(self) -> "PlotsimConfig":
-        """0.6-M8c: load-time gate for treatment / control assignments.
+        """Load-time gate for treatment / control assignments.
 
         Catches three malformed shapes: ``treatment_start_period``
         outside ``[entity.start_period, n_periods)`` and non-finite
@@ -3852,7 +3865,7 @@ class PlotsimConfig(_Frozen):
 
     @model_validator(mode="after")
     def _correlation_phases_require_baseline(self) -> "PlotsimConfig":
-        """0.6-M11: when ``correlation_phases`` is set, ``correlations`` is required.
+        """When ``correlation_phases`` is set, ``correlations`` is required.
 
         The baseline ``correlations`` list serves as the active correlation
         set in any period not covered by a phase. Even if the configured
@@ -3874,7 +3887,7 @@ class PlotsimConfig(_Frozen):
 
     @model_validator(mode="after")
     def _correlation_phases_within_window(self) -> "PlotsimConfig":
-        """0.6-M11: every phase's period range fits inside the time window.
+        """Every phase's period range fits inside the time window.
 
         ``end_period`` is inclusive; the upper bound is
         ``time_window.period_count() - 1``. A phase whose window extends
@@ -3896,7 +3909,7 @@ class PlotsimConfig(_Frozen):
 
     @model_validator(mode="after")
     def _correlation_phases_no_overlap(self) -> "PlotsimConfig":
-        """0.6-M11: phase windows must not overlap.
+        """Phase windows must not overlap.
 
         Overlapping phases would make the per-period Cholesky lookup
         ambiguous (which phase wins at the overlapping period?). Rather
@@ -3927,7 +3940,7 @@ class PlotsimConfig(_Frozen):
         return self
 
     def resolve_period_to_phase(self) -> list[Optional[int]]:
-        """0.6-M11: build the period_index → phase index resolution table.
+        """Build the period_index → phase index resolution table.
 
         Returns a length-``period_count()`` list where entry ``t`` is the
         index into ``correlation_phases`` of the phase covering period
@@ -3938,7 +3951,7 @@ class PlotsimConfig(_Frozen):
         once at the engine's Cholesky-build site to avoid per-period
         scanning. Empty ``correlation_phases`` yields a list of ``None``
         (every period falls back to baseline) — equivalent to the
-        single-Cholesky pre-M11 path.
+        single-Cholesky baseline path.
         """
         n_periods = self.time_window.period_count()
         result: list[Optional[int]] = [None] * n_periods
@@ -3964,7 +3977,7 @@ class PlotsimConfig(_Frozen):
         (deterministic, ~ms) is cheaper than threading order-aware
         permutations through the engine.
 
-        0.6-M11: when ``correlation_phases`` is set, every phase's
+        When ``correlation_phases`` is set, every phase's
         correlation matrix is independently projected too. Per-phase
         adjustments are stashed on ``_phase_correlation_adjustments``
         keyed by phase index.
@@ -3998,7 +4011,7 @@ class PlotsimConfig(_Frozen):
             )
             self._correlation_adjustments = adjustments
 
-        # 0.6-M11: per-phase PSD projection + warning emission. Each
+        # Per-phase PSD projection + warning emission. Each
         # phase carries its own correlation matrix (built against the
         # SAME metric set as the baseline); each is independently
         # checked, projected, and warned about. Per-phase adjustments

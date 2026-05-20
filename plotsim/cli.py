@@ -32,7 +32,7 @@ import numpy as np
 import yaml
 
 from plotsim import __version__
-from plotsim.config import PlotsimConfig, load_config
+from plotsim.config import PlotsimConfig
 from plotsim.manifest import build_manifest
 from plotsim.schema import SCHEMA_FILENAME, write_schema
 from plotsim.tables import generate_tables_with_state
@@ -42,27 +42,24 @@ from plotsim.output import write_tables
 
 TEMPLATE_PREFIX = "sample_"
 TEMPLATE_SUFFIX = ".yaml"
-# M124: builder-template directory. Files here are ``UserInput`` shape
+# Builder-template directory. Files here are ``UserInput`` shape
 # (``about`` / ``unit`` / ``segments`` at the top level) — the front door
 # the builder docs walk users through. ``list-templates`` surfaces these
 # alongside the engine-direct ``sample_*`` configs.
 BUILDER_DIR_NAME = "templates"
 
 
-# --- Config dispatcher (M124) ------------------------------------------------
+# --- Config dispatcher -------------------------------------------------------
 
 
 def _is_builder_yaml(path: Path) -> bool:
-    """Peek the YAML to decide which loader to use.
+    """Peek the YAML to confirm it's builder-shape.
 
     Builder YAML is identified by the presence of the top-level ``about``
     key together with ``unit`` and ``segments`` — three required fields on
-    ``UserInput`` that engine-direct ``PlotsimConfig`` never carries.
-    Engine-direct YAML uses ``domain`` + ``time_window`` + ``entities``.
-
-    The peek is permissive: a malformed YAML or a non-dict top-level
-    falls through to ``load_config`` so the engine's existing error
-    surface stays the source of truth for engine YAML problems.
+    ``UserInput``. Engine-direct YAML (top-level ``domain`` /
+    ``time_window`` / ``entities``) is routed through
+    :meth:`PlotsimConfig.from_yaml` by :func:`load_either_config`.
     """
     try:
         with path.open("r", encoding="utf-8") as f:
@@ -75,20 +72,28 @@ def _is_builder_yaml(path: Path) -> bool:
 
 
 def load_either_config(path: str | Path) -> PlotsimConfig:
-    """Load a config file, dispatching to the builder when it looks like one.
+    """Load builder-shape OR engine-direct YAML and return a ``PlotsimConfig``.
 
     Builder-shape YAML is routed through ``create_from_yaml`` (which runs
-    UserInput validation and the interpreter). Everything else falls
-    through to ``load_config``. The dispatch keeps every CLI command
-    (``run``, ``validate``, ``info``) on a single entry point so users
-    can hand either flavour of YAML to any command.
+    UserInput validation and the interpreter). YAML that declares the
+    engine-direct top-level ``domain`` block is routed through
+    ``PlotsimConfig.from_yaml`` — the public engine-direct loader, also
+    used by callers round-tripping ``write_config_copy`` output back into
+    memory. Malformed YAML or unknown shapes fall through to
+    ``create_from_yaml`` so its native error surface stays the source of
+    truth.
     """
-    p = Path(path)
-    if _is_builder_yaml(p):
-        from plotsim.builder import create_from_yaml
+    from plotsim.builder import create_from_yaml
 
-        return create_from_yaml(p)
-    return load_config(p)
+    p = Path(path)
+    try:
+        with p.open("r", encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError):
+        data = None
+    if isinstance(data, dict) and "domain" in data and "about" not in data:
+        return PlotsimConfig.from_yaml(p)
+    return create_from_yaml(p)
 
 
 # --- Template discovery -------------------------------------------------------
@@ -102,10 +107,10 @@ def list_templates() -> list[tuple[str, Path]]:
     """Return ``[(name, path), ...]`` for every bundled sample config.
 
     Names are the file stem with ``sample_`` stripped (engine-direct) or
-    ``_template`` stripped (builder). Sorted alphabetically by name. M124
-    surfaces builder templates from ``plotsim/configs/templates/`` alongside the
-    engine-direct ``sample_*`` configs — the CLI's ``run`` / ``validate`` /
-    ``info`` commands accept either flavour.
+    ``_template`` stripped (builder). Sorted alphabetically by name.
+    Builder templates from ``plotsim/configs/templates/`` are surfaced
+    alongside the engine-direct ``sample_*`` configs — the CLI's ``run`` /
+    ``validate`` / ``info`` commands accept either flavour.
     """
     out: list[tuple[str, Path]] = []
     root = _configs_dir()
@@ -233,8 +238,8 @@ def _apply_large_dataset_flag(args: argparse.Namespace) -> None:
 def cmd_run(args: argparse.Namespace) -> int:
     _apply_large_dataset_flag(args)
     try:
-        # M124: route builder-shape YAML through the builder pipeline
-        # (UserInput → interpret); engine-direct YAML still uses load_config.
+        # Route builder-shape YAML through the builder pipeline
+        # (UserInput → interpret); engine-direct YAML uses load_config.
         config = load_either_config(args.config)
     except Exception as exc:
         print(f"Error loading config: {exc}", file=sys.stderr)
@@ -246,11 +251,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not args.quiet:
         print(f"Generating dataset from {args.config} (seed={seed})...")
 
-    # M105: switch to the state-returning entry point so the trajectories
-    # used during generation are available for manifest emission. The
-    # output dict the CLI hands to ``write_tables`` is identical to the
-    # 0.5 ``generate_tables`` return value — no behavior change for runs
-    # with ``manifest.include = false``.
+    # Use the state-returning entry point so the trajectories
+    # generated during the run are available for manifest emission. The
+    # output dict the CLI hands to ``write_tables`` matches the legacy
+    # ``generate_tables`` return shape — runs with
+    # ``manifest.include = false`` see no extra cost.
     tables, gen_state = generate_tables_with_state(config, rng)
     report = validate_tables(config, tables)
 
@@ -264,14 +269,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
         return 1
 
-    # M105: build the manifest only when the config opts in. Skipping the
+    # Build the manifest only when the config opts in. Skipping the
     # build (rather than building it then refusing to write) keeps the
     # cost off configs that don't need it — the trajectory sampling alone
     # is O(n_entities × n_periods × sample_rate) and the firing
     # aggregation walks every event row.
     manifest = None
     if config.manifest.include:
-        # M106: thread SCD state through so the manifest's scd_events list
+        # Thread SCD state through so the manifest's scd_events list
         # is populated for configs that use SCD Type 2. Empty for all other
         # configs (build_manifest no-ops on an empty SCDState).
         manifest = build_manifest(
