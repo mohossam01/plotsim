@@ -1232,11 +1232,20 @@ class Metric(_Frozen):
     polarity: Polarity
     value_range: Optional[ValueRange] = None
     causal_lag: Optional[CausalLag] = None
-    # M119: per-metric seasonal sensitivity. Multiplies the global
+    # Per-metric seasonal sensitivity. Multiplies the global
     # ``SeasonalEffect.strength`` (and the entity's sensitivity) at each
     # period in the effect's months. ``1.0`` follows global exactly,
     # ``0.0`` is immune, negatives invert.
     seasonal_sensitivity: float = 1.0
+    # Per-metric noise override. When set, this ``NoiseConfig`` replaces
+    # the top-level ``config.noise`` for this metric only — every other
+    # metric in the same run still resolves through the global. ``None``
+    # (default) preserves byte-identity for every config that doesn't
+    # opt into per-metric noise. Useful when one fact table needs
+    # heavy-tail (e.g. transaction amounts on ``student_t``) and another
+    # needs heteroscedastic (e.g. balances on ``scale_with_trajectory``)
+    # in the same run.
+    noise_override: Optional["NoiseConfig"] = None
 
     @model_validator(mode="after")
     def _causal_lag_not_self(self) -> "Metric":

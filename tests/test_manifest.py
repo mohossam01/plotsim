@@ -388,13 +388,17 @@ def test_schema_version_bumped_to_1_9():
     (always emitted with an empty sentinel on configs without
     seasonality), ``regression_pairs_global``, and
     ``regression_pairs_by_archetype`` — for per-pair OLS summaries and a
-    snapshot of the engine's seasonal-strength inputs.
+    snapshot of the engine's seasonal-strength inputs. Schema 1.11
+    extended ``NoiseConfigInfo`` with an optional
+    ``per_metric_overrides`` child block, populated when any metric
+    declares ``Metric.noise_override``; emission criterion now also
+    fires when at least one per-metric override is configured.
 
     The version pin lives in this test rather than just the manifest module
-    so a downstream consumer pinning ``schema_version >= "1.10"`` has a
+    so a downstream consumer pinning ``schema_version >= "1.11"`` has a
     direct on-disk contract test it can reference.
     """
-    assert MANIFEST_SCHEMA_VERSION == "1.10"
+    assert MANIFEST_SCHEMA_VERSION == "1.11"
 
 
 def test_causal_graph_emits_one_edge_per_metric_with_lag(saas_run):
@@ -596,3 +600,57 @@ def test_outlier_injections_appears_in_written_manifest_json(tmp_path):
     assert loaded.outlier_injections is not None
     assert loaded.causal_graph
     assert loaded.correlations
+
+
+# --- Per-metric noise overrides on the manifest ----------------------------
+
+
+def test_manifest_records_per_metric_noise_overrides(tmp_path):
+    """When a metric declares ``noise_override``, the manifest's
+    ``noise_config.per_metric_overrides`` dict records the override
+    fields keyed by metric name. Metrics with no override are absent
+    from the dict — keeps the manifest payload minimal."""
+    from plotsim.config import NoiseConfig
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SurrogateKeyWarning)
+        cfg = load_config(SAAS_YAML)
+    metrics = list(cfg.metrics)
+    target_name = metrics[0].name
+    metrics[0] = metrics[0].model_copy(
+        update={
+            "noise_override": NoiseConfig(
+                gaussian_sigma=0.25,
+                noise_family="laplace",
+            ),
+        },
+    )
+    cfg = cfg.model_copy(update={"metrics": metrics, "generation_mode": "serial"})
+
+    rng = np.random.default_rng(cfg.seed)
+    tables, state = generate_tables_with_state(cfg, rng)
+    manifest = build_manifest(cfg, state.trajectories, tables)
+    target = write_tables(tables, cfg, output_dir=tmp_path, manifest=manifest)
+    raw = json.loads((target / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    assert raw["schema_version"] == MANIFEST_SCHEMA_VERSION
+    loaded = ManifestSchema(**raw)
+    assert loaded.noise_config is not None
+    assert loaded.noise_config.per_metric_overrides is not None
+    overrides = loaded.noise_config.per_metric_overrides
+    assert target_name in overrides
+    assert overrides[target_name].noise_family == "laplace"
+    assert overrides[target_name].gaussian_sigma == 0.25
+    other_names = [m.name for m in metrics[1:]]
+    for name in other_names:
+        assert name not in overrides
+
+
+def test_manifest_per_metric_overrides_absent_when_no_overrides(saas_run):
+    """Configs without any per-metric override leave
+    ``noise_config.per_metric_overrides`` as ``None`` (or
+    ``noise_config`` entirely absent on default-family runs) — keeps
+    byte-equivalence for the historical lane modulo the schema version
+    string."""
+    _cfg, _tables, _state, manifest, _target = saas_run
+    if manifest.noise_config is not None:
+        assert manifest.noise_config.per_metric_overrides is None

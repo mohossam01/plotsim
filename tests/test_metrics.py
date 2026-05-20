@@ -1297,3 +1297,99 @@ def test_m127b_poisson_lambda_zero_finite_output():
         assert (
             out_a[name] == out_b[name]
         ), f"determinism broken under poisson λ=0: {name} a={out_a[name]} b={out_b[name]}"
+
+
+# --- Per-metric noise overrides ---------------------------------------------
+
+
+def _metric_with_noise_override(name: str, *, override: NoiseConfig | None) -> Metric:
+    """Wide-range normal metric with optional per-metric noise override."""
+    return Metric(
+        name=name,
+        label=name,
+        distribution="normal",
+        params={"mu": 10.0, "sigma": 1.0},
+        polarity="positive",
+        noise_override=override,
+    )
+
+
+def test_per_metric_noise_override_replaces_global_for_that_metric():
+    """Two metrics, one with a per-metric override declaring a much
+    larger gaussian_sigma than the global. The overridden metric's
+    realized values should scatter substantially wider than the other
+    metric's."""
+    global_noise = NoiseConfig(gaussian_sigma=0.01)
+    big_noise = NoiseConfig(gaussian_sigma=0.5)
+    metrics = [
+        _metric_with_noise_override("m_global", override=None),
+        _metric_with_noise_override("m_override", override=big_noise),
+    ]
+    rng = _rng(123)
+    series = generate_entity_metrics(
+        trajectory=np.full(200, 0.5),
+        metrics=metrics,
+        correlations=None,
+        noise=global_noise,
+        rng=rng,
+    )
+    std_global = float(np.std(series["m_global"].astype(float)))
+    std_override = float(np.std(series["m_override"].astype(float)))
+    assert std_override > 2 * std_global, (
+        f"per-metric override did not widen scatter: "
+        f"std_override={std_override}, std_global={std_global}"
+    )
+
+
+def test_per_metric_noise_override_none_uses_global():
+    """A metric with ``noise_override=None`` produces output byte-identical
+    to a config that doesn't define the override field at all — the
+    fall-through path is the load-bearing byte-identity contract for
+    every shipped template."""
+    global_noise = NoiseConfig(gaussian_sigma=0.05)
+    m_no_override = _metric_with_noise_override("m", override=None)
+    m_baseline = Metric(
+        name="m",
+        label="m",
+        distribution="normal",
+        params={"mu": 10.0, "sigma": 1.0},
+        polarity="positive",
+    )
+    traj = np.linspace(0.0, 1.0, 24)
+    series_a = generate_entity_metrics(
+        trajectory=traj,
+        metrics=[m_no_override],
+        correlations=None,
+        noise=global_noise,
+        rng=_rng(7),
+    )
+    series_b = generate_entity_metrics(
+        trajectory=traj,
+        metrics=[m_baseline],
+        correlations=None,
+        noise=global_noise,
+        rng=_rng(7),
+    )
+    assert list(series_a["m"]) == list(series_b["m"])
+
+
+def test_per_metric_noise_override_targets_only_named_metric():
+    """When metric A has a noise_override declaring ``mcar_rate=1.0``
+    (every cell nulled) and metric B has no override, A's series is
+    all-None while B's series is all finite. Pins per-metric resolution
+    in the serial path."""
+    global_noise = NoiseConfig(gaussian_sigma=0.0)
+    always_null = NoiseConfig(mcar_rate=1.0)
+    metrics = [
+        _metric_with_noise_override("a", override=always_null),
+        _metric_with_noise_override("b", override=None),
+    ]
+    series = generate_entity_metrics(
+        trajectory=np.full(10, 0.5),
+        metrics=metrics,
+        correlations=None,
+        noise=global_noise,
+        rng=_rng(0),
+    )
+    assert all(v is None for v in series["a"]), f"every a-cell should be MCAR null: {series['a']}"
+    assert all(v is not None for v in series["b"]), f"no b-cell should be MCAR null: {series['b']}"

@@ -332,15 +332,26 @@ def _metric_from_input(m: MetricInput) -> Metric:
 
     causal_lag: Optional[CausalLag] = None
     if m.follows is not None and m.delay is not None:
-        # 0.6-M9b: presence of ``decay_window`` flips engine ``decay``
-        # to True. ``decay_kernel`` is always passed through; the engine
-        # ignores it when decay is False.
+        # Presence of ``decay_window`` flips engine ``decay`` to True.
+        # ``decay_kernel`` is always passed through; the engine ignores
+        # it when decay is False.
         causal_lag = CausalLag(
             driver=m.follows,
             lag_periods=m.delay,
             decay=m.decay_window is not None,
             decay_window=m.decay_window,
             decay_kernel=m.decay_kernel,
+        )
+
+    noise_override: Optional[NoiseConfig] = None
+    if m.noise is not None:
+        noise_override = NoiseConfig(
+            gaussian_sigma=m.noise.gaussian_sigma,
+            outlier_rate=m.noise.outlier_rate,
+            mcar_rate=m.noise.mcar_rate,
+            scale_with_trajectory=m.noise.scale_with_trajectory,
+            noise_family=m.noise.noise_family,
+            degrees_of_freedom=m.noise.degrees_of_freedom,
         )
 
     return Metric(
@@ -352,6 +363,7 @@ def _metric_from_input(m: MetricInput) -> Metric:
         value_range=value_range,
         causal_lag=causal_lag,
         seasonal_sensitivity=m.seasonal_sensitivity,
+        noise_override=noise_override,
     )
 
 

@@ -121,6 +121,19 @@ class MetricInput(BaseModel):
     # ``delay`` to be set — decay without a base lag is meaningless.
     decay_window: Optional[int] = Field(default=None, ge=1, le=10_000)
     decay_kernel: Literal["geometric", "linear"] = "geometric"
+    # Per-metric noise override. The ``mode="before"`` validator accepts
+    # the same shorthand as the top-level ``noise`` field — a preset name
+    # (``"realistic"``, ``"dirty"``, ...), a dict of ``NoiseInput``
+    # parameters, or a constructed ``NoiseInput``. The annotation is
+    # narrowed to the post-coercion type for downstream consumers.
+    # ``None`` (default) means "fall back to the run-wide noise".
+    # Translated onto ``Metric.noise_override`` by the interpreter.
+    noise: Optional["NoiseInput"] = None
+
+    @field_validator("noise", mode="before")
+    @classmethod
+    def _coerce_metric_noise(cls, v: Any) -> Any:
+        return _coerce_noise(v) if v is not None else v
 
     @field_validator("name")
     @classmethod
