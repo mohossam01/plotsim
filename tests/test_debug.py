@@ -1,12 +1,12 @@
-"""Tests for plotsim.inspect — single-cell pipeline trace.
+"""Tests for plotsim.debug — single-cell pipeline trace.
 
-Coverage matches the M113 Phase 1 mission spec:
+Coverage:
 
     - trace_metric_cell returns a populated TraceResult on the saas fixed point
     - result.realized_cell equals the fact-table cell to floating-point equality
       (the load-bearing assertion)
     - independent_draw != correlated_draw for in-matrix metrics; equal for out
-    - mcar_fired=True ⇒ noised_value None, clamped_value None, realized_cell NaN
+    - mcar_fired=True => noised_value None, clamped_value None, realized_cell NaN
     - causal_lag_driver populated for support_tickets, None for mrr
     - exception types raised on bad input with clear messages
     - determinism across consecutive calls
@@ -24,7 +24,7 @@ import pandas as pd
 import pytest
 
 from plotsim.config import load_config
-from plotsim.inspect import (
+from plotsim.debug import (
     EntityNotFound,
     MetricNotFound,
     PeriodOutOfRange,
@@ -40,9 +40,9 @@ SAAS_CONFIG = REPO_ROOT / "plotsim" / "configs" / "sample_saas.yaml"
 
 @pytest.fixture(scope="module")
 def saas_cfg():
-    # Higham projection fires on saas (engagement↔churn_risk |Δ| ≈ 0.117) and
+    # Higham nearest-PD projection fires on saas (engagement↔churn_risk |Δ| ≈ 0.117) and
     # raises a UserWarning at config load. Suppress here so test output stays
-    # focused on assertions; M111's projection behavior is its own test surface.
+    # focused on assertions; the Higham projection has its own dedicated test surface.
     #
     # Pinned to serial mode: ``trace_metric_cell`` replays the serial RNG
     # consumption path; under the package's auto default the actual
@@ -120,16 +120,14 @@ def test_clamped_equals_realized_across_random_cells(saas_cfg):
 @pytest.mark.parametrize("metric", ["mrr", "churn_risk", "support_tickets"])
 def test_in_matrix_metrics_produce_finite_cells(saas_cfg, metric):
     """Metrics in the saas correlation matrix produce finite, non-bypass
-    cells under the M127b copula.
+    cells under the copula path.
 
-    M127b version-boundary update: the pre-M127b assertion that
-    ``independent_draw != correlated_draw`` no longer holds — the new
-    copula draws Gaussians directly and there is no separate per-metric
-    "independent" sample. ``independent_draw`` and ``correlated_draw``
-    on the dataclass are now the same value on the correlation-active
-    path (both the marginal value the new pipeline produced). This test
-    keeps the bypass/finiteness regression guard the original test
-    carried.
+    Regression guard: the copula path draws Gaussians directly, so
+    ``independent_draw`` and ``correlated_draw`` on the dataclass carry
+    the same value on the correlation-active
+    path (both record the marginal value the copula pipeline produced).
+    The test pins the bypass/finiteness regression guard for this
+    surface.
     """
     r = trace_metric_cell(saas_cfg, "acme_corp_cohort", 4, metric, seed=42)
     assert r.bypass_in_copula is False
@@ -141,9 +139,9 @@ def test_in_matrix_metrics_produce_finite_cells(saas_cfg, metric):
 
 def test_engagement_passes_through_copula_as_first_in_toposort(saas_cfg):
     """engagement is the causal_lag driver for support_tickets, so it sits at
-    toposort position 0. Under M127b's flip, the dataclass surfaces
+    toposort position 0. The copula path surfaces
     ``independent_draw == correlated_draw`` for every metric on the
-    correlation-active path (single source draw); the test is kept as a
+    correlation-active path (single source draw); this test is the
     regression guard against the dataclass shape changing.
     """
     r = trace_metric_cell(saas_cfg, "acme_corp_cohort", 4, "engagement", seed=42)
@@ -158,12 +156,11 @@ def test_engagement_passes_through_copula_as_first_in_toposort(saas_cfg):
 def test_non_pair_metrics_produce_finite_cells(saas_cfg, metric):
     """Metrics not in any correlation pair still produce finite cells.
 
-    M127b version-boundary update: the pre-M127b assertion that out-of-
-    matrix metrics pass through the copula as the float-precision
-    identity (``independent_draw ≈ correlated_draw``) no longer applies —
-    the new pipeline draws Gaussians for every metric and runs the same
-    family transform on each. The realized value is still a valid sample
-    from the metric's marginal; that's the surviving contract.
+    Regression guard: the copula path draws Gaussians for every metric
+    and runs the same family transform on each, regardless of whether
+    the metric participates in any correlation pair. The realized value
+    is a valid sample from the metric's marginal; that's the contract
+    this test pins.
     """
     r = trace_metric_cell(saas_cfg, "acme_corp_cohort", 12, metric, seed=42)
     assert r.correlated_draw is not None
@@ -176,10 +173,9 @@ def test_mcar_fired_nullifies_downstream(saas_cfg):
     """When MCAR fires, noised_value and clamped_value must be None and the
     fact-table cell must be NaN.
 
-    M127b version-boundary update: the cell discovered via grid scan
-    moved with the copula reformulation. Pre-M127b: acme_corp_cohort
-    period 17 metric engagement. Post-M127b: globex_cohort period 2
-    metric engagement under seed 42 is an MCAR-fired cell.
+    The cell exercised here — globex_cohort period 2 metric engagement
+    under seed 42 — is an MCAR-fired cell on the saas fixture; the test
+    pins the MCAR-nullification contract against that fixed point.
     """
     r = trace_metric_cell(saas_cfg, "globex_cohort", 2, "engagement", seed=42)
     assert r.mcar_fired is True

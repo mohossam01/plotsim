@@ -31,6 +31,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import cast
 
 import pandas as pd
 
@@ -61,7 +62,8 @@ def _hash_dir(directory: Path) -> dict[str, str]:
 def _same_process_pair(seed_override: int | None = None) -> dict[str, tuple[str, str]]:
     """Generate twice in this process; return {filename: (hash_a, hash_b)}."""
     import numpy as np
-    from plotsim import generate_tables, load_config, write_tables
+    from plotsim import generate_tables, write_tables
+    from plotsim.config import load_config
 
     cfg = load_config(CONFIG_TEMPLATE)
     if seed_override is not None:
@@ -88,7 +90,8 @@ _SUBPROCESS_SCRIPT = """
 import json, sys, hashlib
 from pathlib import Path
 import numpy as np
-from plotsim import generate_tables, load_config, write_tables
+from plotsim import generate_tables, write_tables
+from plotsim.config import load_config
 
 cfg = load_config(r"{cfg_path}")
 {seed_override_line}
@@ -135,7 +138,7 @@ def _spawn_and_hash(cwd: Path, out_dir: Path, seed_override: int | None = None) 
             f"subprocess failed (rc={proc.returncode}): "
             f"stdout={proc.stdout!r}, stderr={proc.stderr!r}"
         )
-    return json.loads(proc.stdout.strip().splitlines()[-1])
+    return cast(dict[str, str], json.loads(proc.stdout.strip().splitlines()[-1]))
 
 
 def _cross_process_pair(

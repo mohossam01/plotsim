@@ -29,7 +29,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from plotsim import generate_tables, load_config
+from plotsim import generate_tables
+from plotsim.config import load_config
 from plotsim.config import (
     Archetype,
     FKSource,
@@ -228,7 +229,7 @@ def _verify_template_seed(
         df = tables[fact["table"]]
         parent = tables[fact["parent_dim"]]
         # Entity → row index in fact: i*n_periods + p (per the row-ordering
-        # invariant validated in F17 and tables.py:vectorized_per_entity_per_period_fact).
+        # invariant validated by the vectorized per-entity per-period fact builder in tables.py.
         # We confirm by also matching entity_fk_col == parent.iloc[i][parent_pk].
         for col_name, metric_name in fact["metric_columns"]:
             metric = metric_by_name[metric_name]

@@ -1,4 +1,4 @@
-"""M105 / Track B — TextBucketSource tests.
+"""TextBucketSource tests.
 
 Covers:
 
@@ -10,7 +10,7 @@ Covers:
   text from lower → higher buckets in matching order
 * Determinism — same config + same seed → byte-identical text column
 * Boundary handling — position == 1.0 lands in the last bucket (not OOR)
-* dtype: boolean rejected at load time (M102 discipline preserved)
+* dtype: boolean rejected at load time (load-time-dtype discipline preserved)
 * Bundled SaaS template demonstrates a TextBucketSource column
 
 Tests build on ``sample_saas.yaml`` (which now carries
@@ -27,13 +27,8 @@ import numpy as np
 import pytest
 import yaml
 
-from plotsim import (
-    PlotsimConfig,
-    SurrogateKeyWarning,
-    TextBucketSource,
-    generate_tables,
-    load_config,
-)
+from plotsim import generate_tables
+from plotsim.config import PlotsimConfig, SurrogateKeyWarning, TextBucketSource, load_config
 from plotsim.config import parse_source
 
 
@@ -109,7 +104,7 @@ def test_text_bucket_source_max_length_enforced():
 
 
 def test_text_bucket_source_extra_forbid():
-    """extra='forbid' rejects unknown kwargs (M105 architectural rule)."""
+    """extra='forbid' rejects unknown kwargs (architectural rule for source models)."""
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
@@ -125,7 +120,7 @@ def test_text_bucket_source_frozen():
         src.buckets = ("c", "d")
 
 
-# --- dtype: boolean rejection (M102 discipline preserved) -------------------
+# --- dtype: boolean rejection (load-time-dtype discipline preserved) --------
 
 
 def _make_text_bucket_yaml(tmp_path: Path, dtype: str) -> Path:
@@ -143,7 +138,7 @@ def _make_text_bucket_yaml(tmp_path: Path, dtype: str) -> Path:
 
 
 def test_text_bucket_dtype_boolean_rejected_at_load(tmp_path):
-    """M102 discipline: dtype: boolean on a TextBucketSource raises at load.
+    """Load-time-dtype discipline: dtype: boolean on a TextBucketSource raises at load.
 
     bool('delighted') is always True — the column carries no banding
     information once cast. The error message names the source kind so

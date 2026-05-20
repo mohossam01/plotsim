@@ -1,4 +1,4 @@
-"""Tests for plotsim.metrics — Mission 004 acceptance criteria.
+"""Tests for plotsim.metrics.
 
 Covers: position → center per distribution; polarity inversion; per-distribution
 sampling validity and monotonicity; value_range clamping and poisson int
@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from plotsim import load_config
+from plotsim.config import load_config
 from plotsim.config import (
     CausalLag,
     CorrelationPair,
@@ -339,9 +339,9 @@ def test_cholesky_handles_multi_metric_sizes(k):
 
 
 def test_non_psd_correlation_matrix_projects_in_cold_path():
-    # M111: non-PD matrices are auto-corrected via Higham projection at
-    # the apply_correlations cold path. Pre-M111 (FIX-01 era) this raised
-    # ValueError; under M111 the cold path projects silently (the
+    # Non-PD matrices are auto-corrected via Higham nearest-PD projection at
+    # the apply_correlations cold path. Regression guard: an earlier release raised
+    # ValueError; the cold path now projects silently (the
     # load-time validator on PlotsimConfig owns the user-facing warning,
     # so the cold path running in isolation just produces correlated
     # samples on the projected matrix). The 3-cycle of -1.0 / -1.0 /
@@ -851,7 +851,7 @@ def test_sample_hr_every_metric_generates():
         assert not np.isinf(numeric).any()
 
 
-# --- Category B Layer 3: Cholesky hoist (SEC-08) -----------------------------
+# --- Cholesky hoist -------------------------------------------------------
 
 
 def test_build_correlation_matrix_structure():
@@ -890,7 +890,7 @@ def test_build_correlation_matrix_structure():
 
 def test_apply_correlations_cholesky_L_matches_unhoisted():
     """apply_correlations must return identical output whether it computes
-    Cholesky internally or receives a pre-computed L. M127b: both paths
+    Cholesky internally or receives a pre-computed L. Under the copula flip both paths
     consume RNG via the new copula draw, so feeding identical seeds is
     the equivalence test."""
     from plotsim.metrics import _build_correlation_matrix, apply_correlations
@@ -1211,13 +1211,13 @@ def test_r10_determinism_under_copula():
         )
 
 
-def test_m127b_poisson_lambda_zero_finite_output():
-    """M127b acceptance: a poisson metric whose center collapses to 0
+def test_poisson_lambda_zero_with_correlation_finite_output():
+    """A poisson metric whose center collapses to 0
     inside a correlation pair must produce finite, deterministic output
     (no NaN, no inf) under the new copula flip.
 
-    Pre-M127b this case triggered the bypass machinery: the poisson cell's
-    independent draw passed through unchanged. Post-M127b the copula's
+    Regression guard: an earlier release routed this case through bypass machinery — the poisson cell's
+    independent draw passed through unchanged. The copula path's
     family-grouped transform handles λ=0 directly — ``rng.poisson(lam=0)``
     is a deterministic 0 for the marginal, and the copula's correlated
     Gaussian feeds through the registry's ``ppf_batch`` path. The cell is
@@ -1251,7 +1251,7 @@ def test_m127b_poisson_lambda_zero_finite_output():
     mat = _build_correlation_matrix(metrics, correlations)
     L = np.linalg.cholesky(mat)
 
-    # Center the poisson at λ=0 (the degenerate case M127b's flip must
+    # Center the poisson at λ=0 (the degenerate case the copula flip must
     # handle without a bypass fallback).
     centers_pn = {m.name: 0.0 for m in metrics}  # both centers 0, but only
     centers_pn["x"] = 5.0  # normal's center is non-zero
@@ -1270,7 +1270,7 @@ def test_m127b_poisson_lambda_zero_finite_output():
         for name, val in out.items():
             assert val is not None, f"{name} returned None"
             assert np.isfinite(val), (
-                f"M127b regression: poisson λ=0 + correlation produced "
+                f"copula-flip regression: poisson λ=0 + correlation produced "
                 f"non-finite cell {name}={val!r}"
             )
 

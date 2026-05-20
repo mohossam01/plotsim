@@ -1,5 +1,10 @@
 """plotsim.outlier_injections — per-cell outlier ground truth.
 
+Internal — not part of the public API. May change without notice between releases.
+For the supported public surface, use ``plotsim`` (workflow), ``plotsim.types``
+(typed objects), ``plotsim.debug`` (lineage tracing), or ``plotsim.manifest``
+(manifest sub-types).
+
 What it does:
     Detects which (entity, period, metric) cells had ``noise.outlier_rate``
     fire during generation, so the manifest can record outlier ground truth
@@ -31,7 +36,7 @@ When it skips:
          so a serial replay would record outliers at cells that don't
          match the actual fact table. Recording vectorized outliers
          requires either a parallel batch detector or invasive
-         instrumentation; neither is in scope for 0.6-M5.
+         instrumentation; neither path is implemented here.
       3. Cell count exceeds ``OUTLIER_DETECTION_CELL_BUDGET`` (1M). The
          detector replays the full metric pipeline, so wall time scales
          with the cell count. Above the budget the cost-benefit tilts
@@ -43,10 +48,10 @@ When it skips:
     on the wire.
 
 Why monkey-patching:
-    The maturity-doc note for this feature constrains the implementation
-    to "non-invasive — no engine logic change". Adding a recorder
-    callback to ``apply_noise`` would be cleaner code-wise but it changes
-    a public engine surface. Monkey-patching at the module level
+    The detector is constrained to be non-invasive: no engine logic
+    change. Adding a recorder callback to ``apply_noise`` would be
+    cleaner code-wise but it changes a public engine surface.
+    Monkey-patching at the module level
     achieves the same observation without touching engine source. The
     patch is strictly local to the detector's ``try/finally`` block, so
     other callers of ``apply_noise`` (most notably
@@ -60,7 +65,7 @@ from typing import Any, Optional
 import numpy as np
 
 from plotsim.config import PlotsimConfig
-from plotsim.inspect import _detect_noise_branches
+from plotsim.debug import _detect_noise_branches
 from plotsim.manifest import OutlierInjection
 from plotsim.metrics import _toposort_metrics
 
@@ -121,8 +126,8 @@ def detect_outlier_injections(config: PlotsimConfig) -> Optional[list[OutlierInj
         # would advance the engine RNG and the snapshot would no longer
         # match what the noise pipeline saw.
         snapshot = rng.bit_generator.state
-        # 0.6-M22: forward ``trajectory_position`` so the wrapper preserves
-        # the engine's heteroscedastic-noise contract end-to-end. The
+        # Forward ``trajectory_position`` so the wrapper preserves the
+        # engine's heteroscedastic-noise contract end-to-end. The
         # detection replay needs the same position to reproduce the
         # gaussian draw byte-for-byte and keep the side RNG aligned.
         result = original_apply_noise(value, noise, rng, trajectory_position=trajectory_position)

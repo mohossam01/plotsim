@@ -1,6 +1,6 @@
 """Manifest enrichment: nested-ANOVA variance partition + RBF GP kernel fit.
 
-Mission 026 adds three additive sections to ``ManifestSchema`` (no schema
+This module adds three additive sections to ``ManifestSchema`` (no schema
 version bump — still 1.10):
 
 * ``variance_partitions`` — nested-ANOVA decomposition per metric with
@@ -31,7 +31,7 @@ This module locks in:
   manifest build does not raise.
 * Entity-level trajectory overrides emit ``scope_type="entity"`` records
   alongside the archetype baseline.
-* No new ``ManifestSchema`` field outside the three Mission 026
+* No new ``ManifestSchema`` field outside the three variance/GP
   additions — guards against future additive drift.
 """
 
@@ -41,7 +41,7 @@ import warnings
 
 import numpy as np
 
-from plotsim import generate_tables_with_state
+from plotsim.tables import generate_tables_with_state
 from plotsim.config import (
     Archetype,
     Column,
@@ -426,7 +426,7 @@ def test_variance_partition_empty_when_no_metrics():
     ``variance_partitions`` and empty ``variance_partitions_by_segment``.
     Same guarantee for ``gp_kernel_fits`` — the section piggybacks on
     metric presence so no-metric configs are byte-equivalent to the
-    pre-M26 lane modulo the new empty containers.
+    historical lane modulo the new empty containers.
     """
     archetypes = [_flat_archetype()]
     entities = [Entity(name=f"e_{i}", archetype="flat", size=1) for i in range(3)]
@@ -605,11 +605,11 @@ def test_gp_fit_entity_override_emits_entity_scope_record():
 
 
 def test_no_metric_config_emits_empty_m26_sections():
-    """Configs that don't trigger either Mission 026 section produce
+    """Configs that don't trigger either variance/GP section produce
     a manifest with all three new fields at their empty defaults. The
-    test is structurally identical to the M25 byte-equivalence guard:
+    test is structurally identical to the seasonal-decomposition byte-equivalence guard:
     pop the new fields and assert they were the only delta from the
-    pre-M26 wire shape.
+    historical wire shape.
     """
     cfg = _config_with_archetypes(
         archetypes=[_flat_archetype()],

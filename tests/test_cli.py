@@ -66,13 +66,9 @@ def test_package_version_is_wired():
 
 def test_public_api_quick_start_import():
     """The three-line quick start in the README must import cleanly."""
-    from plotsim import (
-        load_config,
-        generate_tables,
-        write_tables,
-        validate,
-        ValidationReport,
-    )
+    from plotsim import generate_tables, write_tables, validate
+    from plotsim.config import load_config
+    from plotsim.validation import ValidationReport
 
     assert callable(load_config)
     assert callable(generate_tables)

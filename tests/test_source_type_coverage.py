@@ -1,4 +1,4 @@
-"""F16 (M102) — source-type coverage fixture for per_entity_per_period facts.
+"""Source-type coverage fixture for per_entity_per_period facts.
 
 The bundled templates exercise ``MetricSource`` heavily on per_entity_per_period
 fact tables but leave ``PKSource``, ``GeneratedSource(date_key|period_label|
@@ -18,13 +18,13 @@ tables: ``fct_vectorized`` (no FakerSource, takes the vectorized path) and
 ``fct_scalar`` (carries ``generated:faker.sentence``, which forces the scalar
 fallback). Together they exercise both halves of the dispatch.
 
-The mission's acceptance gate for F16:
+The acceptance gate for the source-type coverage fixture:
 
 * No errors generating from the synthetic config.
 * Every column has the expected dtype.
 * Determinism: two runs at the same seed produce byte-identical CSV.
 * Coverage on ``plotsim.tables`` strictly increases line and branch
-  numbers vs the M101 baseline (line 67% / branch 61%) — measured
+  numbers vs the prior baseline (line 67% / branch 61%) — measured
   separately and cited in the CHANGELOG, since cross-test coverage
   comparisons are awkward inside a single test run.
 
@@ -44,7 +44,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plotsim import generate_tables, load_config, write_tables
+from plotsim import generate_tables, write_tables
+from plotsim.config import load_config
 from plotsim.config import (
     DerivedSource,
     FakerSource,
@@ -120,7 +121,7 @@ _VECTORIZED_DTYPE_CHECKS: dict[str, str] = {
     "region": "object",  # StaticSource
     "p_idx": "integer",  # DerivedSource(period_index)
     "entity_label": "object",  # DerivedSource(entity_id)
-    "sentiment": "object",  # M105: TextBucketSource (vectorized)
+    "sentiment": "object",  # TextBucketSource (vectorized)
 }
 
 _SCALAR_DTYPE_CHECKS: dict[str, str] = {
@@ -137,7 +138,7 @@ _SCALAR_DTYPE_CHECKS: dict[str, str] = {
     "period_lbl": "object",  # GeneratedSource(period_label, scalar)
     "p_idx": "integer",  # DerivedSource(period_index, scalar)
     "entity_label": "object",  # DerivedSource(entity_id, scalar)
-    "sentiment": "object",  # M105: TextBucketSource (scalar)
+    "sentiment": "object",  # TextBucketSource (scalar)
 }
 
 
@@ -181,7 +182,7 @@ def test_scalar_column_dtype_matches_expected(synthetic_tables, col_name, expect
 def test_vectorized_table_exercises_every_reachable_source_branch(synthetic_cfg):
     """Confirm the YAML places at least one column per parse_source branch
     on the vectorized fact table. If a future edit drops one of these
-    columns, the test fails — protecting the dispatch coverage F16 buys.
+    columns, the test fails — protecting the dispatch coverage this fixture buys.
     """
     tbl = next(t for t in synthetic_cfg.tables if t.name == "fct_vectorized")
     parsed_types: list[type] = []
@@ -201,7 +202,7 @@ def test_vectorized_table_exercises_every_reachable_source_branch(synthetic_cfg)
     assert GeneratedSource in parsed_types
     assert StaticSource in parsed_types
     assert DerivedSource in parsed_types
-    # M105: TextBucketSource lives on the vectorized fact dispatch.
+    # TextBucketSource lives on the vectorized fact dispatch.
     assert TextBucketSource in parsed_types
     assert generated_providers == {"timestamp", "date_key", "period_label"}
     assert derived_fields == {"period_index", "entity_id"}
@@ -221,7 +222,7 @@ def test_scalar_table_carries_faker_to_force_scalar_path(synthetic_cfg):
         "fct_scalar lost its FakerSource column — fct_scalar is now "
         "vectorized and the scalar dispatch is no longer covered."
     )
-    # M105: TextBucketSource must also land on the scalar table so the
+    # TextBucketSource must also land on the scalar table so the
     # _resolve_fact_cell branch is exercised (the vectorized branch is
     # covered by fct_vectorized).
     assert TextBucketSource in parsed_types, (
@@ -251,8 +252,8 @@ def test_synthetic_config_produces_byte_identical_csvs_across_runs(synthetic_cfg
     invariant the bundled-template parity tests guarantee on a narrower
     surface.
 
-    Note: ``write_tables`` also writes ``validation_report.txt``. F5
-    made that file deterministic by default (config-fingerprint instead
+    Note: ``write_tables`` also writes ``validation_report.txt``. The default
+    makes that file deterministic by default (config-fingerprint instead
     of wall-clock timestamp), so this test compares all written files
     including the report.
     """
@@ -271,7 +272,7 @@ def test_synthetic_config_produces_byte_identical_csvs_across_runs(synthetic_cfg
     report_b = (run_b / "validation_report.txt").read_bytes()
     assert (
         report_a == report_b
-    ), "validation_report.txt differs across runs — F5's deterministic default has regressed."
+    ), "validation_report.txt differs across runs — the deterministic-default behavior has regressed."
 
 
 # --- (5) source-type semantics — values match the dispatch contract ---------
@@ -369,7 +370,7 @@ def test_faker_source_values_are_non_empty_strings(synthetic_tables):
     assert (notes.str.len() > 0).all(), "fct_scalar.note has empty strings"
 
 
-# --- 0.6-M19 Fix 2: RangeSource coverage across grains ----------------------
+# --- RangeSource coverage across grains -------------------------------------
 #
 # ``range:<min>:<max>`` is registered on every fact and event builder
 # kind. These tests build a per-grain config via the public builder

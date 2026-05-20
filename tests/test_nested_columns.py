@@ -1,6 +1,6 @@
-"""0.6-M14c — Nested / JSON column type tests.
+"""Nested / JSON column type tests.
 
-Covers the full mission's acceptance criteria:
+Covers the nested column type behaviour:
 
   * ``Column.dtype = "struct"`` produces Python dicts in the
     DataFrame; cell keys/types match ``nested_schema``.
@@ -25,19 +25,16 @@ from __future__ import annotations
 import json
 import warnings
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pytest
 import yaml
 from pydantic import ValidationError
 
-from plotsim import (
-    PlotsimConfig,
-    create,
-    generate_tables_with_state,
-    load_config,
-    write_tables,
-)
+from plotsim import create, write_tables
+from plotsim.config import PlotsimConfig, load_config
+from plotsim.tables import generate_tables_with_state
 from plotsim.config import Column, NestedSource, parse_source
 
 
@@ -51,7 +48,7 @@ SAAS_YAML = CONFIGS_DIR / "sample_saas.yaml"
 
 def _saas_yaml_dict() -> dict:
     with SAAS_YAML.open(encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return cast(dict[Any, Any], yaml.safe_load(f))
 
 
 def _build_cfg_from_dict(d: dict) -> PlotsimConfig:
@@ -424,9 +421,10 @@ def test_builder_struct_requires_nested_schema():
 
 
 def test_pre_m14c_output_unchanged_without_nested_columns(tmp_path):
-    """Configs that don't declare any nested column produce
-    byte-identical output to pre-M14c (no JSON serialisation, no
-    pyarrow schema construction triggers)."""
+    """Configs that don't declare any nested column produce output identical to the pre-nested-column baseline.
+
+    Regression guard: no JSON serialisation and no pyarrow schema construction triggers when the config carries no nested columns.
+    """
     cfg = load_config(SAAS_YAML)
     rng = np.random.default_rng(cfg.seed)
     tables, _ = generate_tables_with_state(cfg, rng)

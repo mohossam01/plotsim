@@ -1,4 +1,4 @@
-"""Tests for plotsim.validation — Mission 007 acceptance.
+"""Tests for plotsim.validation.
 
 Covers:
   - validate_correlation_psd: sample-config matrices pass; a hand-crafted
@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plotsim import load_config
+from plotsim.config import load_config
 from plotsim.config import (
     Archetype,
     Column,
@@ -42,6 +42,7 @@ from plotsim.config import (
     SurrogateKeyWarning,
     Table,
     TimeWindow,
+    ValueRange,
 )
 from plotsim.tables import generate_tables
 from plotsim.validation import (
@@ -101,14 +102,13 @@ def hr_tables(hr_cfg):
 
 
 def test_psd_sample_saas_passes(saas_cfg):
-    # Post-M007a: SaaS correlation matrix is strictly PD under the tightened
-    # coefficients (0.72, -0.55, 0.55). See mission 007a for the original
-    # non-PD state and why it was caught.
+    # SaaS correlation matrix is strictly PD under the tightened
+    # coefficients (0.72, -0.55, 0.55).
     assert validate_correlation_psd(saas_cfg) == []
 
 
 def test_psd_sample_hr_passes(hr_cfg):
-    # Post-M007a: HR correlation matrix is strictly PD under the tightened
+    # HR correlation matrix is strictly PD under the tightened
     # coefficients (-0.65, -0.50, 0.55).
     assert validate_correlation_psd(hr_cfg) == []
 
@@ -133,15 +133,15 @@ def test_psd_no_correlations_is_noop():
 
 
 def test_psd_projects_indefinite_matrix():
-    # M111: an indefinite matrix (three metrics with 0.99 / 0.99 / -0.99 —
+    # Indefinite matrix path (three metrics with 0.99 / 0.99 / -0.99 —
     # transitivity violation) is auto-corrected via Higham projection.
-    # Pre-FIX-F04 this returned an error issue from ``validate_correlation_psd``
-    # and load-time PlotsimConfig construction raised. Under M111 the
-    # validator returns ``[]`` for any matrix that successfully projects;
+    # The indefinite matrix returns no issue from ``validate_correlation_psd``
+    # because the
+    # validator returns ``[]`` for any matrix that successfully projects via Higham nearest-PD projection;
     # an issue only appears if Higham + eigenvalue-clipping fallback
     # both fail (impossible for symmetric input). ``skip_validation=True``
-    # is retained so we exercise the validator on the bare config —
-    # going through PlotsimConfig.__init__ would also fire the load-time
+    # is used here so we exercise the validator on the bare config —
+    # routing through PlotsimConfig.__init__ would also fire the load-time
     # warning, which we cover separately in test_correlation_projection.
     cfg = _minimal_config(
         correlations=[
@@ -406,11 +406,11 @@ def test_validate_tables_report_accessors(saas_cfg, saas_tables):
     assert set(i.check for i in report.issues).issubset(set(ALL_CHECKS))
 
 
-# --- FIX-04 acceptance: cross-dim FK cardinality warning ---------------------
+# --- Cross-dim FK cardinality warning ---------------------
 
 
 def test_validation_warns_on_collapsed_fk(saas_cfg, saas_tables):
-    """FIX-04 / MF-1: regression guard. If a future change re-introduces
+    """Regression guard: if a future change re-introduces
     the row-0 collapse on a multi-row parent dim, this validator must
     surface a WARNING. We synthesize the broken state by mutating
     fct_revenue.plan_id to a single value and inflating dim_plan to
@@ -435,19 +435,19 @@ def test_validation_warns_on_collapsed_fk(saas_cfg, saas_tables):
 
 
 def test_cross_dim_fk_skipped_for_single_row_parent(saas_cfg, saas_tables):
-    """FIX-04: shipped SaaS has dim_plan with 1 row; collapse is the only
+    """Shipped SaaS has dim_plan with 1 row; collapse is the only
     correct outcome, so no warning fires."""
     issues = validate_cross_dim_fk_cardinality(saas_cfg, saas_tables)
     assert all(i.details.get("parent", "").split(".")[0] != "dim_plan" for i in issues)
 
 
-# --- FIX-03 acceptance: empty event tables surface as warnings ---------------
+# --- Empty event tables surface as warnings ---------------
 
 
 def test_driverless_event_table_produces_validation_warning(hr_cfg, hr_tables):
-    """FIX-03 / SF-9: HR's evt_attrition declares no driver and emits 0 rows.
+    """HR's evt_attrition declares no driver and emits 0 rows.
     Generation contract preserved (table exists with correct schema), but the
-    validator now flags it as a WARNING so the user knows it's silent.
+    validator flags it as a WARNING so the user knows it's silent.
     """
     issues = validate_empty_event_tables(hr_cfg, hr_tables)
     assert len(issues) == 1
@@ -461,7 +461,7 @@ def test_driverless_event_table_produces_validation_warning(hr_cfg, hr_tables):
 
 
 def test_driven_event_table_produces_no_warning(saas_cfg, saas_tables):
-    """FIX-03: SaaS templates' evt_login (proportional) and evt_churn (threshold)
+    """SaaS templates' evt_login (proportional) and evt_churn (threshold)
     have configured drivers, so no empty-event warning fires for them.
     """
     issues = validate_empty_event_tables(saas_cfg, saas_tables)
@@ -473,15 +473,15 @@ def test_driven_event_table_produces_no_warning(saas_cfg, saas_tables):
     assert "evt_churn" not in flagged
 
 
-# --- M111: defense-in-depth gate at generate_tables under project-and-warn ---
+# --- Defense-in-depth gate at generate_tables under project-and-warn ---
 
 
 def test_non_psd_matrix_no_longer_raises_at_generation_time():
-    """M111: the defense-in-depth ``validate_correlation_psd`` call at the top
+    """The defense-in-depth ``validate_correlation_psd`` call at the top
     of ``generate_tables`` no longer raises on non-PD matrices.
 
-    Pre-M111 (FIX-01 + FIX-F04) it raised ``ValueError("positive
-    semi-definite")``. Under M111, ``validate_correlation_psd`` returns
+    Historical failure: the gate raised ``ValueError("positive
+    semi-definite")`` on non-PD matrices. Currently ``validate_correlation_psd`` returns
     ``[]`` for any matrix that successfully projects via Higham (which
     includes every realistic non-PD input on symmetric data). The gate
     is now an assertion that should never fire, since both the load-time
@@ -508,7 +508,7 @@ def test_non_psd_matrix_no_longer_raises_at_generation_time():
 def _delivered_coefficient(cfg, metric_a: str, metric_b: str) -> float:
     """Return the coefficient the engine actually delivers for a pair.
 
-    Post-M111, non-PD correlation matrices are projected at load time and
+    Non-PD correlation matrices are projected at load time and
     the per-pair achieved value is recorded on ``cfg._correlation_adjustments``
     (a list of dicts: ``metric_a``, ``metric_b``, ``requested``, ``achieved``,
     ``adjustment``). For pairs that survived projection unchanged (or PD
@@ -523,11 +523,11 @@ def _delivered_coefficient(cfg, metric_a: str, metric_b: str) -> float:
 
 
 def test_valid_correlation_matrix_still_works(saas_cfg, saas_tables):
-    """FIX-01 negative case: a valid PSD matrix produces correlated output.
+    """Negative case: a valid PSD matrix produces correlated output.
 
     Uses the shipped SaaS template and verifies that the engagement/mrr
     correlation in fct_engagement+fct_revenue lands within a generous ±0.30
-    band of the *delivered* coefficient. Post-M112 the saas YAML's
+    band of the *delivered* coefficient. The saas YAML's
     correlations are non-PD (intentionally — restoring the original
     intended values) and Higham projection adjusts them at load time, so
     "delivered" means the projected coefficient (when projection fired)
@@ -553,7 +553,7 @@ def test_valid_correlation_matrix_still_works(saas_cfg, saas_tables):
 
 
 def test_empty_correlations_skips_psd_check():
-    """FIX-01: a config with correlations=[] generates without invoking PSD.
+    """A config with correlations=[] generates without invoking PSD.
 
     Empty correlations is a legitimate "metrics are independent" config; the
     PSD gate must be a no-op in that case (no spurious raise on degenerate
@@ -569,7 +569,7 @@ def test_empty_correlations_skips_psd_check():
 
 def _minimal_config(correlations, *, skip_validation: bool = False):
     # skip_validation=True builds via ``model_construct`` to bypass the
-    # load-time PSD validator (FIX-F04). Used by the two tests that must
+    # load-time PSD validator. Used by the two tests that must
     # construct a known-bad matrix to exercise ``validate_correlation_psd``
     # and the redundant gate at the top of ``generate_tables`` directly.
     kwargs = dict(
@@ -630,7 +630,7 @@ def _minimal_config(correlations, *, skip_validation: bool = False):
     return PlotsimConfig(**kwargs)
 
 
-# --- FIX-05 / MF-2: temporal coherence ---------------------------------------
+# --- Temporal coherence ---------------------------------------
 
 
 def _temporal_cfg(
@@ -648,7 +648,7 @@ def _temporal_cfg(
                 distribution="beta",
                 params={"alpha": 2.0, "beta": 2.0},
                 polarity="positive",
-                value_range={"min": 0.0, "max": 1.0},
+                value_range=ValueRange(min=0.0, max=1.0),
             ),
         ],
         archetypes=[
@@ -694,7 +694,7 @@ def _temporal_cfg(
 
 
 def test_temporal_coherence_validator_warns_on_out_of_range():
-    """FIX-05 / MF-2: hire dates outside time_window → warning."""
+    """Hire dates outside time_window produce a warning."""
     import datetime as _dt
 
     cfg = _temporal_cfg(allow_outside_window=False)
@@ -720,7 +720,7 @@ def test_temporal_coherence_validator_warns_on_out_of_range():
 
 
 def test_temporal_coherence_allows_outside_window_when_marked():
-    """FIX-05 / MF-2: allow_outside_window=true suppresses the warning."""
+    """allow_outside_window=true suppresses the warning."""
     import datetime as _dt
 
     cfg = _temporal_cfg(allow_outside_window=True)
@@ -735,6 +735,6 @@ def test_temporal_coherence_allows_outside_window_when_marked():
 
 
 def test_temporal_coherence_clean_on_hr_sample(hr_cfg, hr_tables):
-    """FIX-05: the shipped HR template (post-fix) has every hire_date in-window."""
+    """The shipped HR template has every hire_date in-window."""
     issues = validate_temporal_coherence(hr_cfg, hr_tables)
     assert issues == [], f"HR template should be temporally coherent, got {issues}"

@@ -1,4 +1,4 @@
-"""0.6-M9c — fact-side CDC audit columns.
+"""Fact-side CDC audit columns.
 
 When ``Table.cdc`` is True (or ``FactInput.cdc`` on the builder side),
 the fact table emits three audit columns at generation time:
@@ -46,13 +46,9 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from plotsim import (
-    build_manifest,
-    create,
-    create_from_yaml,
-    generate_tables_with_state,
-    write_tables,
-)
+from plotsim import create, create_from_yaml, write_tables
+from plotsim.manifest import build_manifest
+from plotsim.tables import generate_tables_with_state
 from plotsim.config import PlotsimConfig
 from tests.configs import CONFIGS_DIR
 
@@ -530,12 +526,12 @@ def test_cdc_deterministic_op_sequence_across_runs(tmp_path):
     assert a["_updated_at"].tolist() == b["_updated_at"].tolist()
 
 
-# --- 9. Pre-M9c output unchanged when cdc=False everywhere -----------------
+# --- 9. Output unchanged when cdc=False everywhere -----------------
 
 
 def test_no_cdc_anywhere_preserves_pre_m9c_columns():
-    """A config with no cdc=True facts produces the exact column set
-    it produced pre-M9c."""
+    """A config with no cdc=True facts produces the historical column set,
+    with no CDC audit columns present. Regression guard: omitting cdc must not add ``_inserted_at`` / ``_updated_at`` / ``_op``."""
     cfg = _create(
         facts=[
             {

@@ -1,6 +1,6 @@
-"""M107 Track A — bridge tables (M:M associations).
+"""Bridge tables (M:M associations).
 
-Tests cover three layers, mirroring the mission's acceptance criteria:
+Tests cover three layers of bridge-table behavior:
 
   1. **Config validation** — ``BridgeTableConfig`` rejects malformed
      configs at load (unknown dim names, non-dim ``connects`` entries,
@@ -22,11 +22,15 @@ twice and asserts byte-identical output.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from plotsim import generate_tables_with_state, load_config, validate_tables
+from plotsim.config import load_config
+from plotsim.tables import generate_tables_with_state
+from plotsim.validation import validate_tables
 from plotsim.config import PlotsimConfig
 from plotsim.manifest import BridgeAssociationRecord, build_manifest
 
@@ -49,7 +53,7 @@ def _base_education_dict() -> dict:
     import yaml
 
     with open(EDUCATION_TEMPLATE, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return cast(dict[Any, Any], yaml.safe_load(f))
 
 
 def test_bridge_table_config_rejects_unknown_dim():
@@ -188,8 +192,8 @@ def test_bridge_extra_forbid_rejects_unknown_quality_field():
 # ---------------------------------------------------------------------------
 
 
-# M112 note: education's ``dim_student`` is now SCD-versioned on
-# ``academic_standing``. The M107 bridge builder's SCD-aware FK resolution
+# Note: education's ``dim_student`` is SCD-versioned on
+# ``academic_standing``. The bridge builder's SCD-aware FK resolution
 # (``plotsim/tables.py::build_bridge_tables``) renames the first FK column
 # from the natural key (``student_id``) to ``<dim>_dim_row_id`` so the
 # bridge points at a specific SCD version. These tests therefore key on
@@ -366,7 +370,7 @@ def _saas_with_bridge_dict() -> dict:
     import yaml
 
     with open("plotsim/configs/sample_saas.yaml", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
+        cfg: dict[Any, Any] = yaml.safe_load(f)
     cfg["bridges"] = [
         {
             "name": "bridge_company_plan",

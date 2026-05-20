@@ -1,4 +1,4 @@
-"""End-to-end integration tests (Mission 010).
+"""End-to-end integration tests.
 
 Covers:
   * Per-template e2e: load → generate → validate → write → reload → reload-roundtrip.
@@ -29,12 +29,8 @@ import pytest
 import yaml
 
 import plotsim
-from plotsim import (
-    generate_tables,
-    load_config,
-    validate,
-    write_tables,
-)
+from plotsim import generate_tables, validate, write_tables
+from plotsim.config import load_config
 from plotsim import cli
 from plotsim.config import PlotsimConfig
 
@@ -255,7 +251,7 @@ def test_revenue_follows_trajectory_for_steady_grower():
         x = np.arange(len(series), dtype=float)
         # Manual OLS slope — avoids np.polyfit's internal np.linalg.lstsq call,
         # which crashes under coverage.py instrumentation when numpy's ufunc
-        # dispatch table is corrupted by a mid-suite numpy reload (M102 / F15).
+        # dispatch table is corrupted by a mid-suite numpy reload.
         xc = x - x.mean()
         yc = series - series.mean()
         slope = float((xc * yc).sum() / (xc * xc).sum())
@@ -340,7 +336,7 @@ def test_lagged_metric_correlates_better_when_shifted():
     stronger = 0
     total = 0
     for _, grp in merged.groupby("company_id"):
-        # F3 (M102): Int64 nullable columns survive pd.to_numeric as Int64,
+        # Int64 nullable columns survive pd.to_numeric as Int64,
         # then `.to_numpy()` returns object dtype with pd.NA for nulls —
         # which np.isnan can't handle. Force float + np.nan up front so the
         # mask works regardless of upstream nullable-int promotion.
@@ -471,7 +467,7 @@ def test_single_entity(tmp_path: Path):
     tables = generate(cfg)
     report = validate(cfg, tables)
     assert report.ok, f"single-entity config failed validation: {report.errors[:2]}"
-    # M106: SCD-expanded dim_company holds one row per (entity, version);
+    # SCD-expanded dim_company holds one row per (entity, version);
     # the entity count is the unique-PK count, not the raw row count.
     assert tables["dim_company"]["company_id"].nunique() == 1
 
@@ -514,7 +510,7 @@ def test_all_same_archetype(tmp_path: Path):
     tables = generate(cfg)
     report = validate(cfg, tables)
     assert report.ok, f"all-same-archetype failed: {report.errors[:2]}"
-    # M106: SCD-expanded dim_company holds one row per (entity, version);
+    # SCD-expanded dim_company holds one row per (entity, version);
     # the entity count is the unique-PK count, not the raw row count.
     assert tables["dim_company"]["company_id"].nunique() == 5
 
@@ -659,9 +655,9 @@ def test_cli_subprocess_template_to_stdout():
     assert "domain" in parsed and "tables" in parsed
 
 
-# --- Part 6: archetype statistical distinguishability (FIX-09) ---------------
+# --- Part 6: archetype statistical distinguishability ---------------
 #
-# SF-7 capstone: prove the shipped archetypes produce statistically recoverable
+# Prove the shipped archetypes produce statistically recoverable
 # behavioral patterns. Project each entity's primary metric time series into a
 # 4D feature space (mean, slope, last-first, std), cluster with KMeans, compare
 # the clustering to ground-truth archetype labels via adjusted_rand_score.
@@ -744,7 +740,7 @@ def _distinguishability_ari(
         if t.grain == "per_entity" and any(c.name == entity_col for c in t.columns)
     )
     entity_dim = tables_dict[entity_dim_name]
-    # M106: dedupe SCD-versioned per_entity dims to one row per entity PK
+    # Dedupe SCD-versioned per_entity dims to one row per entity PK
     # (first-version-wins) so positional indexing matches config.entities.
     entity_dim = entity_dim.drop_duplicates(subset=entity_col, keep="first").reset_index(drop=True)
     fact = tables_dict[fact_name].sort_values(["date_key"]).reset_index(drop=True)
@@ -758,7 +754,7 @@ def _distinguishability_ari(
         if finite.size < 2:
             continue
         t_axis = np.arange(finite.size, dtype=float)
-        # Manual OLS slope — see F15 in M102 for why we avoid np.polyfit here.
+        # Manual OLS slope — see the comment in test_revenue_follows_trajectory_for_steady_grower for why we avoid np.polyfit here.
         tc = t_axis - t_axis.mean()
         fc = finite - finite.mean()
         slope = float((tc * fc).sum() / (tc * tc).sum())
@@ -893,12 +889,17 @@ def test_high_noise_degrades_distinguishability_gracefully(tmp_path: Path):
 
 
 def test_public_api_surface_matches_readme():
-    """The three-line quickstart in the README imports must stay live."""
-    assert callable(plotsim.load_config)
+    """The public quickstart imports must stay live. Engine-direct types
+    live on ``plotsim.config`` / ``plotsim.types``; the root package
+    publishes only workflow entry points."""
+    from plotsim.config import load_config
+    from plotsim.validation import ValidationReport
+
+    assert callable(load_config)
     assert callable(plotsim.generate_tables)
     assert callable(plotsim.validate)
     assert callable(plotsim.write_tables)
-    assert plotsim.ValidationReport is not None
+    assert ValidationReport is not None
     # __version__ must mirror [project].version in pyproject.toml — reading
     # the file directly catches drift that importlib.metadata would miss
     # on a stale editable install.

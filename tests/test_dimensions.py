@@ -1,4 +1,4 @@
-"""Tests for plotsim.dimensions — Mission 005 acceptance criteria.
+"""Tests for plotsim.dimensions — dimension builder acceptance criteria.
 
 Covers:
   - dim_date: monthly/weekly/daily row counts, YYYYMMDD keys, sequential
@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plotsim import load_config
+from plotsim.config import load_config
 from plotsim.config import (
     Column,
     Entity,
@@ -582,7 +582,7 @@ def test_different_seed_different_faker_same_structure():
     assert not (a["dim_company"]["company_name"].eq(b["dim_company"]["company_name"]).all())
 
 
-# --- FIX-05: parameterized Faker + locale ------------------------------------
+# --- Parameterized Faker + locale --------------------------------------------
 
 
 def test_parameterized_faker_date_between_stays_in_range():
@@ -710,7 +710,7 @@ def test_determinism_preserved_with_locale():
     pd.testing.assert_frame_equal(a, b)
 
 
-# --- SEC-04: Faker allowlist / denylist / kwarg caps -------------------------
+# --- Faker allowlist / denylist / kwarg caps ---------------------------------
 
 
 def _dim_with_faker_source(source: str) -> Table:
@@ -732,7 +732,7 @@ def test_faker_allowlist_accepts_name():
 
 
 def test_faker_denylist_rejects_seed_instance():
-    """SEC-04: ``seed_instance`` would silently reseed the Faker mid-build,
+    """``seed_instance`` would silently reseed the Faker mid-build,
     breaking determinism. Must be rejected before dispatch.
     """
     tbl = _dim_with_faker_source("generated:faker.seed_instance:seed:42")
@@ -741,7 +741,7 @@ def test_faker_denylist_rejects_seed_instance():
 
 
 def test_faker_denylist_rejects_format():
-    """SEC-04: ``format`` dispatches by provider name — a backdoor around
+    """``format`` dispatches by provider name — a backdoor around
     the allowlist. Denylisted explicitly.
     """
     tbl = _dim_with_faker_source("generated:faker.format:formatter:name")
@@ -750,7 +750,7 @@ def test_faker_denylist_rejects_format():
 
 
 def test_faker_denylist_rejects_binary():
-    """SEC-04: ``binary`` amplifies memory linearly with ``length``.
+    """``binary`` amplifies memory linearly with ``length``.
     Denylisted to block 1-GB-per-row configurations.
     """
     tbl = _dim_with_faker_source("generated:faker.binary:length:100")
@@ -759,7 +759,7 @@ def test_faker_denylist_rejects_binary():
 
 
 def test_faker_rejects_non_allowlisted_method():
-    """SEC-04: methods outside the allowlist are rejected with a clear error
+    """Methods outside the allowlist are rejected with a clear error
     that lists the allowed set — helps users find an allowed alternative.
     """
     tbl = _dim_with_faker_source("generated:faker.pytz_timezone")
@@ -786,7 +786,7 @@ def test_faker_kwarg_cap_rejects_oversize_nb_words():
 
 
 def test_faker_determinism_byte_identical_under_seed():
-    """SEC-04: with no Faker-seeding backdoor reachable, two same-seed runs
+    """With no Faker-seeding backdoor reachable, two same-seed runs
     must still produce byte-identical output. Guards against regressions in
     the allowlist guard that would consume RNG state differently.
     """
@@ -797,8 +797,8 @@ def test_faker_determinism_byte_identical_under_seed():
 
 
 def test_faker_extended_providers_still_work():
-    """SEC-04 sanity: the extended-provider shims (``industry``, ``year``)
-    pre-date the allowlist and must keep working — the bundled SaaS template
+    """Sanity: the extended-provider shims (``industry``, ``year``)
+    are part of the allowlist contract — the bundled SaaS template
     relies on them.
     """
     tbl = _table(

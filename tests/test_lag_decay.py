@@ -1,4 +1,4 @@
-"""0.6-M9b — adstock-style decay on the causal-lag read.
+"""Adstock-style decay on the causal-lag read.
 
 When ``causal_lag.decay`` is True, ``_compute_effective_position`` reads
 the driver's past as a NaN-tolerant weighted sum over a window of
@@ -12,11 +12,11 @@ Tests cover the layers from kernel math up to end-to-end generation:
      sum-normalised arrays in the documented shape.
   2. **Config validation** — ``CausalLag`` rejects (a) ``decay=True``
      without ``decay_window``, (b) ``decay_window`` set without
-     ``decay``, (c) the new fields keep the M8a / M8c contracts.
+     ``decay``, (c) the decay fields preserve the cold-start surface and treatment-shift contracts.
   3. **Effective-position math** — serial ``_compute_effective_position``
      produces the analytically-expected weighted average; ``decay=False``
-     is byte-identical to the pre-M9b single-read path; cold-start NaN
-     cells drop out and all-NaN slices fall through; M8c treatment shift
+     is byte-identical to the single-read path; cold-start NaN
+     cells drop out and all-NaN slices fall through; the treatment-shift surface
      still applies AFTER the decay blend.
   4. **Vectorised parity** — the vectorised lag path produces the same
      decay output as the serial path.
@@ -141,7 +141,7 @@ def _metric(
 
 def test_decay_false_is_byte_identical_to_single_read():
     """Default ``decay=False`` reads ``buffer[t-lag]`` as a single cell —
-    must produce the exact same float as the pre-M9b path."""
+    must produce the exact same float as the single-read path. Regression guard: the default lane stays byte-identical to a single-cell buffer read."""
     cl = CausalLag(driver="x", lag_periods=2, blend_weight=1.0)
     metric = _metric(causal_lag=cl)
     buf = {"x": [0.10, 0.20, 0.30, 0.40, 0.50]}
@@ -287,8 +287,8 @@ def test_decay_partial_nan_slice_renormalises_weights():
 
 
 def test_decay_treatment_shift_applies_after_blend():
-    """0.6-M8c: treatment shift is the LAST step on every fall-through.
-    Decay must not change that contract."""
+    """Treatment shift is the LAST step on every fall-through.
+    Decay must not change that contract. Regression guard: treatment-shift ordering survives the decay blend."""
     cl = CausalLag(driver="x", lag_periods=1, blend_weight=1.0, decay=True, decay_window=2)
     metric = _metric(causal_lag=cl)
     buf = {"x": [0.5, 0.5, 0.5]}
@@ -348,7 +348,8 @@ def test_vectorised_decay_matches_serial_end_to_end():
     weights, but the test is the load-bearing assertion that the
     n-batch axis was wired correctly.
     """
-    from plotsim import generate_tables_with_state, load_config
+    from plotsim.config import load_config
+    from plotsim.tables import generate_tables_with_state
 
     # Use the saas template; flip mrr's lag to decay-enabled.
     cfg = load_config("plotsim/configs/sample_saas.yaml")

@@ -1,4 +1,4 @@
-"""Tests for plotsim.output — Mission 008 acceptance.
+"""Tests for plotsim.output.
 
 Covers:
   - write_tables end-to-end on both sample domains: every configured table
@@ -17,8 +17,8 @@ Covers:
     the check, table, message, and details; clean run is explicitly noted.
   - Directory handling: creates missing directories, overwrites pre-existing
     files, defaults to ``config.output.directory`` when no override is passed.
-  - Write proceeds even when the validation report is invalid — the mission
-    spec calls that out so users can inspect broken data.
+  - Write proceeds even when the validation report is invalid so users can
+    inspect broken data.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plotsim import dump_config, load_config
+from plotsim.config import dump_config, load_config
 from plotsim.config import (
     PlotsimConfig,
     SurrogateKeyWarning,
@@ -432,11 +432,11 @@ def test_write_tables_accepts_nested_relative_output_dir(saas_bundle, tmp_path, 
     assert any(out.glob("*.csv"))
 
 
-# --- SEC-02: write-time defense-in-depth resolve check -----------------------
+# --- Write-time defense-in-depth resolve check -----------------------
 
 
 def test_write_single_table_rejects_parent_traversal_name(tmp_path):
-    """SEC-02: ``write_single_table`` does not trust callers that bypass
+    """``write_single_table`` does not trust callers that bypass
     Pydantic. A crafted ``name`` ending up outside ``output_dir`` after path
     resolution is rejected before any CSV is written.
     """
@@ -449,7 +449,7 @@ def test_write_single_table_rejects_parent_traversal_name(tmp_path):
 
 
 def test_write_single_table_rejects_absolute_name(tmp_path):
-    """SEC-02: an absolute-looking ``name`` (``/etc/shadow``) resolves
+    """An absolute-looking ``name`` (``/etc/shadow``) resolves
     outside ``output_dir`` and is rejected at write time.
     """
     df = pd.DataFrame({"a": [1]})
@@ -460,20 +460,21 @@ def test_write_single_table_rejects_absolute_name(tmp_path):
 
 
 def test_write_single_table_accepts_plain_identifier(tmp_path):
-    """SEC-02: plain SQL-safe identifiers land inside output_dir as expected."""
+    """Plain SQL-safe identifiers land inside output_dir as expected."""
     df = pd.DataFrame({"a": [1], "b": ["x"]})
     path = write_single_table("fct_engagement", df, tmp_path)
     assert path == tmp_path / "fct_engagement.csv"
     assert path.exists()
 
 
-# --- Category B Layer 4: _coerce_integer_columns no-copy ---------------------
+# --- _coerce_integer_columns no-copy ---------------------
 
 
 def test_coerce_integer_columns_does_not_deep_copy():
-    """Layer 4: the pre-vectorization implementation always did ``df.copy()``
-    to protect the input. With fact tables now materialized in column-
-    oriented form, the promotion is done in-place — verified by identity
+    """The column-oriented coercion path does the integer promotion in-place.
+
+    Regression guard: the historical implementation deep-copied the input
+    before promotion. The current path verifies in-place behaviour by identity
     (the returned DataFrame IS the input) and by the dtype landing on Int64.
     """
     from plotsim.config import Column, Table

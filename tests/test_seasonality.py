@@ -1,9 +1,9 @@
-"""Tests for plotsim.metrics global seasonal modulation — Mission 119.
+"""Tests for plotsim.metrics global seasonality.
 
 Covers the mission's acceptance criteria:
 
   - Basic seasonality lifts/dips metric centers in the configured months.
-  - Empty ``seasonal_effects`` produces output byte-identical to pre-M119.
+  - Empty ``seasonal_effects`` runs byte-identically to the no-seasonality lane.
   - Overlapping effects sum at the global level before sensitivities apply.
   - Per-metric ``seasonal_sensitivity`` (1.0 / 0.0 / negative) shapes the
     effective multiplier.
@@ -49,7 +49,7 @@ from plotsim.config import (
     ValueRange,
     load_config,
 )
-from plotsim.inspect import trace_metric_cell
+from plotsim.debug import trace_metric_cell
 from plotsim.tables import _build_seasonal_factors, generate_tables_with_state
 
 
@@ -585,7 +585,7 @@ def test_seasonality_changes_values_not_structure():
 def test_bundled_engine_templates_load_with_default_empty_effects(yaml_name):
     """Bundled templates do not declare ``seasonal_effects`` — they must
     load and produce ``seasonal_effects = []`` so the metrics pipeline
-    short-circuits and output is byte-identical to pre-M119."""
+    short-circuits and output is byte-identical to the no-seasonality lane."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
         cfg = load_config(CONFIGS / yaml_name)

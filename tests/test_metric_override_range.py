@@ -1,6 +1,6 @@
-"""M114 — MetricOverride.value_range per-archetype baseline.
+"""MetricOverride.value_range per-archetype baseline.
 
-Covers the ``value_range`` override surface added by mission-114:
+Covers the ``value_range`` override surface on per-archetype metric overrides:
 
 * Load-time validators on ``MetricOverride.value_range``:
     - subset semantics — override range cannot expand beyond the global
@@ -10,7 +10,7 @@ Covers the ``value_range`` override surface added by mission-114:
     - overriding ``min`` while leaving ``max=None`` (or vice versa)
       cannot drop a global bound to None.
 * Backward compatibility: distribution / params overrides without a
-  range override behave exactly as pre-M114.
+  range override behave exactly as the distribution-only override surface.
 * End-to-end semantics:
     - two cohorts with high vs low ``value_range`` overrides — the
       high-cohort realized-mean strictly exceeds the low-cohort mean;
@@ -52,7 +52,7 @@ from plotsim.config import (
     TimeWindow,
     ValueRange,
 )
-from plotsim.inspect import trace_metric_cell
+from plotsim.debug import trace_metric_cell
 from plotsim.tables import generate_tables
 
 
@@ -252,7 +252,7 @@ def test_override_value_range_partial_override_dropping_min_rejects():
 
 
 def test_override_distribution_only_unaffected():
-    """A distribution-only override (the pre-M114 surface) still loads
+    """A distribution-only override still loads
     and applies to the cohort. The override flips beta → normal with
     mu=60: ``position_to_center`` returns ``mu * p`` for normal, so
     over a 0→1 sigmoid trajectory the cell values rise toward ~60 at

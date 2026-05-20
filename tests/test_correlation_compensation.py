@@ -1,4 +1,4 @@
-"""M120 — Trajectory-aware correlation pre-compensation.
+"""Trajectory-aware correlation pre-compensation.
 
 Covers the end-to-end flow that subtracts the trajectory's structural
 covariance from the user's correlation target before the Cholesky factor
@@ -11,10 +11,10 @@ hits the per-cell copula:
     archetypes (growth + decline) and an "opposes" connection produces a
     fact table whose ``df.corr()`` shows the configured sign — with OFF,
     the trajectory covariance dominates and the realized correlation is
-    the wrong sign. The mission's "make connections visible" promise.
+    the wrong sign. Trajectory-aware compensation makes configured connections visible in realized output.
   * Backwards compatibility: engine-direct configs default to
     ``compensate_correlations=False`` and remain byte-identical to
-    pre-M120 baselines (delegated to the existing
+    the historical engine-direct lane (delegated to the existing
     ``test_layer4_reference_fixtures_match`` regression).
   * Manifest: declared pairs surface as ``CorrelationCompensation``
     records; engine-direct runs leave ``correlation_compensations=None``.
@@ -24,13 +24,13 @@ hits the per-cell copula:
   * Determinism: same (config, seed) → byte-identical CSVs with
     compensation enabled.
   * Metric cap: M > ``_MAX_METRICS_FOR_COMPENSATION`` warns and falls
-    through to the legacy direct-copula path.
+    through to the direct-copula path.
 """
 
 from __future__ import annotations
 
 import warnings
-from typing import Any, Optional
+from typing import Any, Literal, Optional, cast
 
 import numpy as np
 import pandas as pd
@@ -126,7 +126,7 @@ def _lognorm_metric(
     trajectory dominates and compensation can't shift the realized
     correlation regardless of the configured target; with more noise
     the copula dominates and OFF already lands close to the user
-    target. The mission's "make-connections-visible" AC is checked at
+    target. The make-connections-visible behavior is checked at
     this s.
     """
     return Metric(
@@ -134,7 +134,7 @@ def _lognorm_metric(
         label=name,
         distribution="lognorm",
         params={"s": s, "loc": 1.0, "scale": 5.0},
-        polarity=polarity,
+        polarity=cast(Literal["positive", "negative"], polarity),
     )
 
 
@@ -172,7 +172,11 @@ def _make_config(
         domain=Domain(
             name="m120 harness", description="-", entity_type="unit", entity_label="Unit"
         ),
-        time_window=TimeWindow(start=start, end=end, granularity=granularity),
+        time_window=TimeWindow(
+            start=start,
+            end=end,
+            granularity=cast(Literal["monthly", "weekly", "daily"], granularity),
+        ),
         seed=seed,
         metrics=metrics,
         archetypes=archetypes,
@@ -366,8 +370,8 @@ class TestCompensateCorrelationMatrix:
 
     def test_zero_correlations_is_noop(self):
         # Zero declared pairs ⇒ early return with the original matrix.
-        # Mirrors the AC: "Pre-compensation produces identical results to
-        # current behavior when all correlations are zero."
+        # Contract: pre-compensation produces identical results to
+        # the no-compensation path when all declared correlations are zero.
         user_mat = np.eye(3)
         traj_cov = np.array([[1.0, 0.6, 0.5], [0.6, 1.0, 0.4], [0.5, 0.4, 1.0]])
         metrics = [
@@ -501,7 +505,7 @@ class TestCompensateCorrelationMatrix:
 
 
 class TestEndToEndCompensation:
-    """The mission's headline promise — connections become visible."""
+    """Headline behavior: configured connections become visible in realized output."""
 
     @pytest.fixture
     def opposes_pair_cfg(self) -> dict[str, Any]:
@@ -582,7 +586,7 @@ class TestEndToEndCompensation:
         )
 
     def test_zero_correlations_compensation_on_byte_identical_to_off(self):
-        # AC: pre-compensation with zero declared correlations is a no-op.
+        # Contract: pre-compensation with zero declared correlations is a no-op.
         metrics = [_lognorm_metric(f"m{i}") for i in range(3)]
         archetypes = [_growth_archetype(), _decline_archetype()]
         cfg_off = _make_config(
@@ -610,7 +614,7 @@ class TestEndToEndCompensation:
 
 
 class TestSeasonalInteraction:
-    """M119 + M120: seasonal modulation enters the compensation estimate."""
+    """Global seasonality modulation enters the trajectory-aware compensation estimate."""
 
     def test_traj_covariance_uses_seasonal_factors(self):
         # Asymmetric per-metric seasonal_sensitivity is required: with
@@ -663,7 +667,7 @@ class TestBackwardCompatibility:
         assert PlotsimConfig.model_fields["compensate_correlations"].default is False
 
     def test_engine_direct_template_has_compensation_disabled(self):
-        # Per AC: engine-direct configs default to OFF for byte-identical
+        # Engine-direct configs default to OFF for byte-identical
         # output. The five bundled engine templates load with the model
         # default, never opt in. ``test_layer4_reference_fixtures_match``
         # is the actual byte-identical regression — this test guards
@@ -775,7 +779,7 @@ class TestInspectTrace:
     actually used."""
 
     def test_inspect_uses_compensated_cholesky(self):
-        from plotsim.inspect import _hoist_cholesky
+        from plotsim.debug import _hoist_cholesky
         from plotsim.metrics import (
             _build_correlation_matrix,
             _toposort_metrics,

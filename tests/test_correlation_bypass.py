@@ -1,4 +1,4 @@
-"""F2 regression — bypass-aware correlation in apply_correlations (M102).
+"""F2 regression — bypass-aware correlation in apply_correlations.
 
 Pre-fix: when one metric's center degenerated mid-window (poisson λ ≈ 0 here),
 ``apply_correlations`` set its z-slot to 0 but kept the full Cholesky factor.
@@ -40,7 +40,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plotsim import generate_tables, load_config
+from plotsim import generate_tables
+from plotsim.config import load_config
 from plotsim.config import SurrogateKeyWarning
 
 
