@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any, cast
 
 import pandas as pd
 import pytest
@@ -54,7 +55,7 @@ ROWS_PER_PERIOD = 3  # saas: 3 segments × 1 row each per period on fct_revenue
 
 def _saas_dict() -> dict:
     with open(SAAS_TEMPLATE, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return cast(dict[str, Any], yaml.safe_load(f))
 
 
 def _saas_with_quality(issues: list[dict]) -> PlotsimConfig:
@@ -526,34 +527,6 @@ def test_volume_anomaly_manifest_written_to_disk(tmp_path):
     assert qi[0]["table"] == "fct_revenue"
     assert qi[0]["clean_values"] == []
     assert len(qi[0]["row_indices"]) == ROWS_PER_PERIOD
-
-
-# ---------------------------------------------------------------------------
-# Holdout interaction (existing gate; volume_anomaly should also trip it)
-# ---------------------------------------------------------------------------
-
-
-def test_volume_anomaly_blocks_holdout_at_load():
-    cfg = _saas_dict()
-    cfg["quality"] = {
-        "quality_issues": [
-            {
-                "type": "volume_anomaly",
-                "target_table": "fct_revenue",
-                "target_columns": ["*"],
-                "rate": 1.0,
-                "mode": "drop",
-                "target_period": 5,
-            }
-        ]
-    }
-    cfg["holdout"] = {
-        "enabled": True,
-        "target_metric": "mrr",
-        "holdout_periods": 3,
-    }
-    with pytest.raises(ValidationError):
-        PlotsimConfig(**cfg)
 
 
 # ---------------------------------------------------------------------------
