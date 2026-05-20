@@ -161,6 +161,28 @@ DTYPES: frozenset[str] = frozenset(
 GRANULARITIES: frozenset[str] = frozenset({"monthly", "weekly", "daily"})
 
 
+def _format_correlation_adjustment_warning(records: list[dict]) -> str:
+    """Render the per-pair adjustment warning text.
+
+    Format is part of the public contract — downstream tooling parses
+    this string. ``stacklevel=2`` is the caller's responsibility, not
+    this function's. Lives in ``plotsim.config`` (rather than
+    ``plotsim.metrics``) so the PSD-projection validator that emits
+    the warning stays free of any metrics-layer import; ``config`` is
+    below ``metrics`` in the dependency stack.
+    """
+    parts = [
+        f"{r['metric_a']} ↔ {r['metric_b']}: "
+        f"{r['requested']:.4f} → {r['achieved']:.4f} "
+        f"(Δ{r['adjustment']:.4f})"
+        for r in records
+    ]
+    return (
+        "Correlation matrix was not positive definite. "
+        f"Adjusted {len(records)} pairs to nearest valid values: " + ", ".join(parts)
+    )
+
+
 class SurrogateKeyWarning(UserWarning):
     """Warn when a composite-grain table uses a single-column surrogate PK."""
 
@@ -3902,7 +3924,6 @@ class PlotsimConfig(_Frozen):
             return self
         # Local import: plotsim.validation imports from plotsim.config,
         # so a module-level import would create a cycle.
-        from plotsim.metrics import _format_correlation_adjustment_warning
         from plotsim.validation import (
             project_correlation_or_issue,
             project_phase_correlation_or_issue,

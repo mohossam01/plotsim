@@ -482,25 +482,6 @@ def _correlation_adjustment_records(
     return records
 
 
-def _format_correlation_adjustment_warning(records: list[dict]) -> str:
-    """Render the per-pair adjustment warning text.
-
-    Format is part of the public contract — downstream tooling parses
-    this string. ``stacklevel=2`` is the caller's responsibility, not
-    this function's.
-    """
-    parts = [
-        f"{r['metric_a']} ↔ {r['metric_b']}: "
-        f"{r['requested']:.4f} → {r['achieved']:.4f} "
-        f"(Δ{r['adjustment']:.4f})"
-        for r in records
-    ]
-    return (
-        "Correlation matrix was not positive definite. "
-        f"Adjusted {len(records)} pairs to nearest valid values: " + ", ".join(parts)
-    )
-
-
 def apply_correlations(
     independent: dict[str, Optional[float]],
     centers: dict[str, float],

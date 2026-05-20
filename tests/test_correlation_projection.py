@@ -23,6 +23,7 @@ non-PD correlation matrices:
 from __future__ import annotations
 
 import warnings
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -42,12 +43,12 @@ from plotsim.config import (
     TimeWindow,
     load_config,
 )
+from plotsim.config import _format_correlation_adjustment_warning
 from plotsim.manifest import build_manifest
 from plotsim.metrics import (
     _correlation_adjustment_records,
     _eigvalue_clip_to_pd,
     _ensure_pd_margin,
-    _format_correlation_adjustment_warning,
     _higham_nearest_pd,
     project_correlation_matrix,
 )
@@ -139,8 +140,8 @@ def _three_metric_config(
         output=OutputConfig(format="csv", directory="out"),
     )
     if skip_validation:
-        return PlotsimConfig.model_construct(**kwargs)
-    return PlotsimConfig(**kwargs)
+        return PlotsimConfig.model_construct(**cast(Any, kwargs))
+    return PlotsimConfig(**cast(Any, kwargs))
 
 
 # --- Pure algorithm ---------------------------------------------------------
