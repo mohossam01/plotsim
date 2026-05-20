@@ -338,9 +338,10 @@ class TextBucketSource(_Frozen):
 class PoolSource(_Frozen):
     """Per-entity value pool on a column.
 
-    Grammar: ``pool:<name>``. ``<name>`` is a free-form identifier that
-    distinguishes multiple pool columns on the same table (e.g. ``industry``
-    vs ``segment``); the actual values are stored on the column under
+    Grammar: ``pool:<name>`` or ``pool:<name>:trajectory``. ``<name>`` is
+    a free-form identifier that distinguishes multiple pool columns on
+    the same table (e.g. ``industry`` vs ``segment``); the actual values
+    are stored on the column under
     ``Column.value_pool: dict[entity_name, list[str]]``.
 
     A column with this source MUST also declare ``value_pool`` (validated
@@ -348,21 +349,37 @@ class PoolSource(_Frozen):
     ``value_pool``. The two are paired or both absent — same discipline
     as the SCD Type 2 pairing.
 
-    Architectural firewall: pools resolve entity-membership only, never
-    trajectory-derived. The dim/fact/event layers never read a
-    trajectory at pool dispatch time; pool selection consumes one RNG
-    draw per row, deterministic under the engine's single-seed contract.
+    ``mode`` selects how the per-row choice is made on per_entity_per_period
+    facts:
 
-    0.6-M19 Fix 1: pool sources work on per_entity dims (the original
-    M114 surface), variable-grain facts, per_parent_row child facts,
-    and event tables. The per-row pool lookup uses the row's entity
-    PK → entity-name → ``value_pool[entity_name]`` chain; rows whose
-    entity is not in ``value_pool.keys()`` cause a load-time error
+      * ``"uniform"`` (default) — one RNG draw per row, uniformly over
+        the entity's choice list. Correct for transaction_type /
+        payment_method / channel where the choice is independent of how
+        the entity is doing at that period.
+      * ``"trajectory"`` — choice is a function of the entity's
+        trajectory position at that period:
+        ``choices[min(int(pos * len(choices)), len(choices) - 1)]``.
+        Consumes zero RNG. Correct for engagement_tier / plan_at_purchase
+        where the choice should track the archetype's master curve.
+
+    Default ``"uniform"`` preserves byte-identity for every config that
+    does not opt into the new mode. The trajectory branch only applies
+    on per_entity_per_period facts (the engine's vectorized builder
+    where the trajectory array is available); on dims and event tables
+    the mode is recorded but the existing per-row uniform-draw codepath
+    is what runs.
+
+    Pool sources work on per_entity dims, variable-grain facts,
+    per_parent_row child facts, and event tables. The per-row pool
+    lookup uses the row's entity PK → entity-name →
+    ``value_pool[entity_name]`` chain; rows whose entity is not in
+    ``value_pool.keys()`` cause a load-time error
     (``validate_value_pool_coverage`` requires the key set to cover
     every entity that produces rows in this table).
     """
 
     name: str
+    mode: Literal["uniform", "trajectory"] = "uniform"
 
     _name_is_identifier = field_validator("name")(_identifier_field_validator("pool name"))
 
@@ -795,12 +812,24 @@ def parse_source(source: str) -> ParsedSource:
             raise ValueError(
                 f"pool source {source!r}: prefix 'pool:' requires a name (e.g. 'pool:industry')"
             )
-        # Reject embedded colons: ``pool:industry:extra`` would be ambiguous
-        # under any future grammar extension. Surface it now.
+        # ``pool:<name>:<mode>`` opts the column into a non-default
+        # selection mode. ``pool:<name>`` (no second colon) keeps
+        # uniform-draw default. Any other second segment is rejected.
         if ":" in body:
+            name_part, _, mode_part = body.partition(":")
+            if ":" in mode_part:
+                raise ValueError(
+                    f"pool source {source!r} must be 'pool:<name>' or "
+                    f"'pool:<name>:<mode>'; extra colons after the mode "
+                    f"are not allowed"
+                )
+            if mode_part == "uniform":
+                return PoolSource(name=name_part, mode="uniform")
+            if mode_part == "trajectory":
+                return PoolSource(name=name_part, mode="trajectory")
             raise ValueError(
-                f"pool source {source!r} must be 'pool:<name>' with no extra "
-                f"colons; the actual values live on Column.value_pool"
+                f"pool source {source!r}: unknown mode {mode_part!r}; "
+                f"expected 'uniform' or 'trajectory'"
             )
         return PoolSource(name=body)
 
@@ -1203,11 +1232,20 @@ class Metric(_Frozen):
     polarity: Polarity
     value_range: Optional[ValueRange] = None
     causal_lag: Optional[CausalLag] = None
-    # M119: per-metric seasonal sensitivity. Multiplies the global
+    # Per-metric seasonal sensitivity. Multiplies the global
     # ``SeasonalEffect.strength`` (and the entity's sensitivity) at each
     # period in the effect's months. ``1.0`` follows global exactly,
     # ``0.0`` is immune, negatives invert.
     seasonal_sensitivity: float = 1.0
+    # Per-metric noise override. When set, this ``NoiseConfig`` replaces
+    # the top-level ``config.noise`` for this metric only — every other
+    # metric in the same run still resolves through the global. ``None``
+    # (default) preserves byte-identity for every config that doesn't
+    # opt into per-metric noise. Useful when one fact table needs
+    # heavy-tail (e.g. transaction amounts on ``student_t``) and another
+    # needs heteroscedastic (e.g. balances on ``scale_with_trajectory``)
+    # in the same run.
+    noise_override: Optional["NoiseConfig"] = None
 
     @model_validator(mode="after")
     def _causal_lag_not_self(self) -> "Metric":
@@ -2260,9 +2298,24 @@ class BridgeTableConfig(_Frozen):
     of the active (``is_current=True``) row for that entity rather than
     the natural business key. Non-SCD dims use their PK column directly.
 
+    Self-join bridges are supported: ``connects[0] == connects[1]``
+    expresses an M:N within a single dim (manager hierarchy in HR,
+    customer referrals, project collaborators, account-merge history).
+    Each entity is excluded from its own candidate pool so a row cannot
+    target itself; the cardinality validator uses ``count - 1`` for
+    the second-dim pool size in this case.
+
+    ``directed`` (default ``True``) controls whether ``(A, B)`` and
+    ``(B, A)`` are distinct rows. Manager hierarchy is directed (A
+    reports to B is not symmetric); project collaborators or peer
+    matches set ``directed=False`` so ``A-B`` and ``B-A`` collapse to a
+    single row, keyed by ``tuple(sorted([first_fk, second_fk]))`` for
+    deterministic, debuggable PK uniqueness. ``directed=True`` is
+    byte-identical to historical output for every existing bridge.
+
     Bridge rows are static — they're generated once per run, not per
     period. Temporal M:M (a relationship that opens and closes over
-    time) is intentionally out of scope for V1.
+    time) is intentionally out of scope.
     """
 
     name: str
@@ -2270,20 +2323,16 @@ class BridgeTableConfig(_Frozen):
     connects: list[str] = Field(min_length=2, max_length=2)
     cardinality: BridgeCardinality
     trajectory_driven: bool = True
+    directed: bool = True
     metrics: list[BridgeMetric] = Field(default_factory=list, max_length=20)
 
     _name_is_identifier = field_validator("name")(_identifier_field_validator("bridge table name"))
 
     @field_validator("connects")
     @classmethod
-    def _connects_are_two_distinct_dims(cls, v: list[str]) -> list[str]:
+    def _connects_two_dims(cls, v: list[str]) -> list[str]:
         if len(v) != 2:
             raise ValueError(f"bridge.connects must list exactly 2 dim tables, got {len(v)}")
-        if v[0] == v[1]:
-            raise ValueError(
-                f"bridge.connects entries must be distinct dim tables; got "
-                f"both as {v[0]!r} (self-join bridges are not supported)"
-            )
         for entry in v:
             _validate_identifier("bridge.connects entry", entry)
         return v

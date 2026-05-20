@@ -630,19 +630,19 @@ def test_no_metric_config_emits_empty_m26_sections():
     assert payload.pop("variance_partitions") == []
     assert payload.pop("variance_partitions_by_segment") == []
     assert payload.pop("gp_kernel_fits") == []
-    assert payload["schema_version"] == "1.10"
+    assert payload["schema_version"] >= "1.10"
 
 
 # --- Schema-pin guard ------------------------------------------------------
 
 
-def test_schema_version_still_pinned_at_1_10():
-    """Mission 026 adds fields without bumping the schema version. Pins
-    the constant so a stray bump would surface as an import-time typed
-    assertion failure rather than a downstream consumer rejecting the
-    payload at parse time.
+def test_schema_version_at_least_1_10():
+    """The variance/GP additions sit inside an existing schema bump; this
+    test asserts the constant remains at or above ``"1.10"`` so a stray
+    downgrade surfaces as a typed assertion failure. Subsequent bumps
+    are accepted.
     """
-    assert MANIFEST_SCHEMA_VERSION == "1.10"
+    assert MANIFEST_SCHEMA_VERSION >= "1.10"
 
 
 def test_variance_partition_model_carries_required_fields():

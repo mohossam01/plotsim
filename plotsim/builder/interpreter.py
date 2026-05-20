@@ -47,6 +47,7 @@ from plotsim.config import (
     EntityFeaturesConfig,
     Grain,
     HoldoutConfig,
+    ManifestConfig,
     Metric,
     MetricOverride,
     MultiSourceConfig,
@@ -200,6 +201,10 @@ def interpret(user_input: UserInput) -> PlotsimConfig:
     else:
         noise_cfg = NoiseConfig()
 
+    manifest_kwargs: dict[str, Any] = {}
+    if user_input.manifest is not None:
+        manifest_kwargs["manifest"] = ManifestConfig(include=user_input.manifest.include)
+
     return PlotsimConfig(
         domain=domain,
         time_window=time_window,
@@ -238,6 +243,7 @@ def interpret(user_input: UserInput) -> PlotsimConfig:
         generation_mode="auto",
         output=output_cfg,
         multi_source=multi_source,
+        **manifest_kwargs,
     )
 
 
@@ -332,15 +338,26 @@ def _metric_from_input(m: MetricInput) -> Metric:
 
     causal_lag: Optional[CausalLag] = None
     if m.follows is not None and m.delay is not None:
-        # 0.6-M9b: presence of ``decay_window`` flips engine ``decay``
-        # to True. ``decay_kernel`` is always passed through; the engine
-        # ignores it when decay is False.
+        # Presence of ``decay_window`` flips engine ``decay`` to True.
+        # ``decay_kernel`` is always passed through; the engine ignores
+        # it when decay is False.
         causal_lag = CausalLag(
             driver=m.follows,
             lag_periods=m.delay,
             decay=m.decay_window is not None,
             decay_window=m.decay_window,
             decay_kernel=m.decay_kernel,
+        )
+
+    noise_override: Optional[NoiseConfig] = None
+    if m.noise is not None:
+        noise_override = NoiseConfig(
+            gaussian_sigma=m.noise.gaussian_sigma,
+            outlier_rate=m.noise.outlier_rate,
+            mcar_rate=m.noise.mcar_rate,
+            scale_with_trajectory=m.noise.scale_with_trajectory,
+            noise_family=m.noise.noise_family,
+            degrees_of_freedom=m.noise.degrees_of_freedom,
         )
 
     return Metric(
@@ -352,6 +369,7 @@ def _metric_from_input(m: MetricInput) -> Metric:
         value_range=value_range,
         causal_lag=causal_lag,
         seasonal_sensitivity=m.seasonal_sensitivity,
+        noise_override=noise_override,
     )
 
 
@@ -1260,6 +1278,45 @@ def _translate_column(
             dtype = "float"
         return Column(name=col.name, dtype=dtype, source=f"metric:{metric_name}")
 
+    # ─── lag.<metric>:periods:<N> ───────────────────────────────────────
+    # Mirrors the ``metric.<name>`` precedent: builder-side dotted vocab
+    # for the lag column type, translated to the engine's colon-prefixed
+    # ``lag:<metric>:periods:<N>`` source string that the engine's
+    # parser already understands.
+    if t.startswith("lag."):
+        body = t.split(".", 1)[1]
+        parts = body.split(":")
+        if len(parts) != 3 or parts[1] != "periods":
+            raise ValueError(
+                f"column {col.name!r} in {owning_table!r}: type "
+                f"{t!r} must be 'lag.<metric>:periods:<N>' "
+                f"(e.g. 'lag.engagement:periods:1')"
+            )
+        lag_metric, _, lag_periods_str = parts
+        if not lag_metric:
+            raise ValueError(
+                f"column {col.name!r} in {owning_table!r}: type 'lag.' "
+                f"requires a metric name before the periods segment "
+                f"(e.g. 'lag.engagement:periods:1')"
+            )
+        try:
+            lag_periods = int(lag_periods_str)
+        except ValueError as e:
+            raise ValueError(
+                f"column {col.name!r} in {owning_table!r}: type {t!r} "
+                f"has non-integer periods {lag_periods_str!r}"
+            ) from e
+        lag_dtype: Dtype = "float"
+        if metric_by_name is not None:
+            lag_target = metric_by_name.get(lag_metric)
+            if lag_target is not None and lag_target.distribution == "poisson":
+                lag_dtype = "int"
+        return Column(
+            name=col.name,
+            dtype=lag_dtype,
+            source=f"lag:{lag_metric}:periods:{lag_periods}",
+        )
+
     # ─── faker.<kind> ───────────────────────────────────────────────────
     if t.startswith("faker."):
         kind = t.split(".", 1)[1]
@@ -1689,6 +1746,7 @@ def _translate_bridges(
                 connects=[b.left, b.right],
                 cardinality=BridgeCardinality(min=b.cardinality[0], max=b.cardinality[1]),
                 trajectory_driven=True,
+                directed=b.directed,
                 metrics=bridge_metrics,
             )
         )

@@ -99,7 +99,7 @@
     },
     "BridgeTableConfig": {
       "additionalProperties": false,
-      "description": "Many-to-many bridge between two dim tables.\n\nBridge tables sit alongside fact and event tables but in their own\nlist — ``PlotsimConfig.bridges`` — so the existing ``Table`` model\nkeeps its dim/fact/event constraints intact. A bridge produces one\nrow per (first-dim entity, second-dim entity) association. The\nnumber of associations per first-dim entity ranges over\n``cardinality.min..max``; when ``trajectory_driven=True`` the count\nis biased toward ``max`` for entities at high trajectory positions\nand toward ``min`` for low ones, so bridge density tracks the same\narchetype-driven signal that shapes fact metrics.\n\nSCD-aware FKs: when a connected dim is SCD-enabled (carries an\n``scd_type2`` column), the bridge FK references the ``dim_row_id``\nof the active (``is_current=True``) row for that entity rather than\nthe natural business key. Non-SCD dims use their PK column directly.\n\nBridge rows are static — they're generated once per run, not per\nperiod. Temporal M:M (a relationship that opens and closes over\ntime) is intentionally out of scope for V1.",
+      "description": "Many-to-many bridge between two dim tables.\n\nBridge tables sit alongside fact and event tables but in their own\nlist — ``PlotsimConfig.bridges`` — so the existing ``Table`` model\nkeeps its dim/fact/event constraints intact. A bridge produces one\nrow per (first-dim entity, second-dim entity) association. The\nnumber of associations per first-dim entity ranges over\n``cardinality.min..max``; when ``trajectory_driven=True`` the count\nis biased toward ``max`` for entities at high trajectory positions\nand toward ``min`` for low ones, so bridge density tracks the same\narchetype-driven signal that shapes fact metrics.\n\nSCD-aware FKs: when a connected dim is SCD-enabled (carries an\n``scd_type2`` column), the bridge FK references the ``dim_row_id``\nof the active (``is_current=True``) row for that entity rather than\nthe natural business key. Non-SCD dims use their PK column directly.\n\nSelf-join bridges are supported: ``connects[0] == connects[1]``\nexpresses an M:N within a single dim (manager hierarchy in HR,\ncustomer referrals, project collaborators, account-merge history).\nEach entity is excluded from its own candidate pool so a row cannot\ntarget itself; the cardinality validator uses ``count - 1`` for\nthe second-dim pool size in this case.\n\n``directed`` (default ``True``) controls whether ``(A, B)`` and\n``(B, A)`` are distinct rows. Manager hierarchy is directed (A\nreports to B is not symmetric); project collaborators or peer\nmatches set ``directed=False`` so ``A-B`` and ``B-A`` collapse to a\nsingle row, keyed by ``tuple(sorted([first_fk, second_fk]))`` for\ndeterministic, debuggable PK uniqueness. ``directed=True`` is\nbyte-identical to historical output for every existing bridge.\n\nBridge rows are static — they're generated once per run, not per\nperiod. Temporal M:M (a relationship that opens and closes over\ntime) is intentionally out of scope.",
       "properties": {
         "name": {
           "title": "Name",
@@ -126,6 +126,11 @@
         "trajectory_driven": {
           "default": true,
           "title": "Trajectory Driven",
+          "type": "boolean"
+        },
+        "directed": {
+          "default": true,
+          "title": "Directed",
           "type": "boolean"
         },
         "metrics": {
@@ -774,6 +779,17 @@
           "default": 1.0,
           "title": "Seasonal Sensitivity",
           "type": "number"
+        },
+        "noise_override": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoiseConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

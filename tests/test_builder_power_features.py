@@ -353,8 +353,8 @@ def test_no_power_features_yields_pre_m122_defaults():
 
 
 def test_user_input_rejects_extra_top_level_field():
-    """Confirms that ``extra='forbid'`` still applies after the M122
-    additions — typos on the new optional fields surface as schema errors.
+    """Confirms that ``extra='forbid'`` still applies — typos on the
+    optional fields surface as schema errors.
     """
     with pytest.raises(ValueError):
         UserInput.model_validate(
@@ -363,3 +363,34 @@ def test_user_input_rejects_extra_top_level_field():
                 "qualitee": [],  # typo — must not silently pass
             }
         )
+
+
+# ── Manifest emission toggle ────────────────────────────────────────────────
+
+
+def test_builder_manifest_include_false_translates_to_engine_config():
+    """``create(..., manifest={"include": False})`` translates onto the
+    engine's ``ManifestConfig.include=False`` so the writer can suppress
+    the ``manifest.json`` write downstream."""
+    cfg = _create(manifest={"include": False})
+    assert cfg.manifest.include is False
+
+
+def test_builder_manifest_default_preserves_include_true():
+    """Without an explicit ``manifest`` field, the engine default
+    (``include=True``) is preserved — byte-identity for every config
+    that doesn't opt into the toggle."""
+    cfg = _create()
+    assert cfg.manifest.include is True
+
+
+def test_builder_manifest_include_false_skips_manifest_write(tmp_path):
+    """End-to-end: writer honors ``ManifestConfig.include=False`` and
+    omits ``manifest.json`` from the output directory."""
+    from plotsim import build_manifest, generate_tables_with_state, write_tables
+
+    cfg = _create(manifest={"include": False})
+    tables, state = generate_tables_with_state(cfg)
+    manifest = build_manifest(cfg, state.trajectories, tables)
+    out_dir = write_tables(tables, cfg, output_dir=tmp_path, manifest=manifest)
+    assert not (out_dir / "manifest.json").exists()

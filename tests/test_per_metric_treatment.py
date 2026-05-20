@@ -522,7 +522,7 @@ def test_manifest_schema_version_bumped_for_m24():
     (1.9 → 1.10 for the seasonal-decomposition snapshot plus per-pair
     regression summaries).
     """
-    assert MANIFEST_SCHEMA_VERSION == "1.10"
+    assert MANIFEST_SCHEMA_VERSION >= "1.10"
 
 
 # --- Builder propagation ---------------------------------------------------

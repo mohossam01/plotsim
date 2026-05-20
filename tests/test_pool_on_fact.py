@@ -1,12 +1,7 @@
 """PoolSource on per_entity_per_period fact tables.
 
-Widens the M114 / M19-fix-1 pool-source surface to include the most
-common fact grain: one row per (entity, period). Before this change,
-``validate_value_pool_coverage`` rejected the combination at load and
-no dispatch handler existed in ``COLUMN_DISPATCH`` for
-``BuilderKind.PER_ENTITY_PER_PERIOD_FACT_{SCALAR,VECTORIZED}`` × ``PoolSource``.
-
-Coverage:
+Pool sources work on the most common fact grain: one row per
+(entity, period). Coverage:
 
 * End-to-end: a fact column with ``pool:`` source emits a value drawn
   from the row's entity's own pool — entities never cross-contaminate.
@@ -14,8 +9,14 @@ Coverage:
 * Forced-scalar path: when a Faker column is on the same fact, the
   builder switches to the scalar path; the pool column must still
   resolve correctly there.
+* Trajectory mode (``pool:<name>:trajectory``): the per-row choice
+  tracks the entity's archetype-driven position; growth archetypes
+  skew to the last bucket, decline to the first; trajectory-mode
+  draws consume zero RNG so unrelated metric columns stay byte-identical
+  to a baseline without the pool column at all; an unknown mode string
+  is rejected at parse time.
 * Per_period fact (the dim_date-style grain) is still rejected — the
-  widening doesn't accidentally cover grains without an entity binding.
+  surface doesn't accidentally cover grains without an entity binding.
 """
 
 from __future__ import annotations
@@ -208,10 +209,193 @@ def test_pool_on_fact_seed_change_changes_draws():
     assert fa != fb
 
 
+# --- Trajectory mode ---------------------------------------------------------
+
+
+def _monotone_archetypes() -> list[Archetype]:
+    return [
+        Archetype(
+            name="growth",
+            label="growth",
+            description="monotone rising sigmoid",
+            curve_segments=[
+                CurveSegment(
+                    curve="sigmoid",
+                    params={"midpoint": 0.5, "steepness": 8.0, "rising": True},
+                    start_pct=0.0,
+                    end_pct=1.0,
+                ),
+            ],
+        ),
+        Archetype(
+            name="decline",
+            label="decline",
+            description="monotone falling sigmoid",
+            curve_segments=[
+                CurveSegment(
+                    curve="sigmoid",
+                    params={"midpoint": 0.5, "steepness": 8.0, "rising": False},
+                    start_pct=0.0,
+                    end_pct=1.0,
+                ),
+            ],
+        ),
+    ]
+
+
+def _config_trajectory_pool(
+    *,
+    archetype_name: str,
+    mode_suffix: str,
+) -> PlotsimConfig:
+    """One entity x 12 periods, fact has metric + pool column with 4-band pool."""
+    pool_col = Column(
+        name="tier",
+        dtype="string",
+        source=f"pool:tier{mode_suffix}",
+        value_pool={"e": ["bronze", "silver", "gold", "platinum"]},
+    )
+    fct = Table(
+        name="fct_m",
+        type="fact",
+        grain="per_entity_per_period",
+        primary_key=["date_key", "entity_id"],
+        foreign_keys=["dim_date.date_key", "dim_entity.entity_id"],
+        columns=[
+            Column(name="date_key", dtype="id", source="fk:dim_date.date_key"),
+            Column(name="entity_id", dtype="id", source="fk:dim_entity.entity_id"),
+            Column(name="m", dtype="float", source="metric:m"),
+            pool_col,
+        ],
+    )
+    dim_date = Table(
+        name="dim_date",
+        type="dim",
+        grain="per_period",
+        primary_key="date_key",
+        columns=[
+            Column(name="date_key", dtype="id", source="pk"),
+            Column(name="date", dtype="date", source="generated:date_key"),
+        ],
+    )
+    dim_entity = Table(
+        name="dim_entity",
+        type="dim",
+        grain="per_entity",
+        primary_key="entity_id",
+        columns=[Column(name="entity_id", dtype="id", source="pk")],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SurrogateKeyWarning)
+        return PlotsimConfig(
+            domain=Domain(
+                name="t",
+                description="t",
+                entity_type="entity",
+                entity_label="Entities",
+            ),
+            time_window=TimeWindow(
+                start="2024-01",
+                end="2024-12",
+                granularity="monthly",
+            ),
+            seed=42,
+            metrics=[
+                Metric(
+                    name="m",
+                    label="m",
+                    distribution="normal",
+                    params={"mu": 1.0, "sigma": 0.1},
+                    polarity="positive",
+                ),
+            ],
+            archetypes=_monotone_archetypes(),
+            entities=[Entity(name="e", archetype=archetype_name, size=1)],
+            tables=[dim_date, dim_entity, fct],
+            output=OutputConfig(format="csv", directory="out/test_pool_traj"),
+        )
+
+
+def test_pool_trajectory_mode_growth_skews_to_last_bucket():
+    """Growth archetype: position rises from 0 to 1 across 12 periods.
+    Trajectory mode maps the first period to the first bucket (band 0)
+    and the last to the last bucket (band N-1)."""
+    cfg = _config_trajectory_pool(archetype_name="growth", mode_suffix=":trajectory")
+    fct = generate_tables(cfg)["fct_m"]
+    tiers = fct["tier"].tolist()
+    assert tiers[0] == "bronze"
+    assert tiers[-1] == "platinum"
+    order = ["bronze", "silver", "gold", "platinum"]
+    rank = [order.index(t) for t in tiers]
+    assert rank == sorted(rank), f"growth trajectory should be monotone non-decreasing; got {tiers}"
+
+
+def test_pool_trajectory_mode_decline_skews_to_first_bucket():
+    """Decline archetype: position falls from 1 to 0 across 12 periods.
+    Trajectory mode maps the first period to the last bucket and the
+    last to the first."""
+    cfg = _config_trajectory_pool(archetype_name="decline", mode_suffix=":trajectory")
+    fct = generate_tables(cfg)["fct_m"]
+    tiers = fct["tier"].tolist()
+    assert tiers[0] == "platinum"
+    assert tiers[-1] == "bronze"
+    order = ["bronze", "silver", "gold", "platinum"]
+    rank = [order.index(t) for t in tiers]
+    assert rank == sorted(
+        rank, reverse=True
+    ), f"decline trajectory should be monotone non-increasing; got {tiers}"
+
+
+def test_pool_uniform_mode_byte_identical_to_unspecified_default():
+    """Explicit ``mode="uniform"`` is the same engine path as omitting
+    the mode — the default-preservation contract for byte-identity of
+    every shipped template."""
+    cfg_default = _config_trajectory_pool(archetype_name="growth", mode_suffix="")
+    cfg_explicit = _config_trajectory_pool(archetype_name="growth", mode_suffix=":uniform")
+    tiers_default = generate_tables(cfg_default)["fct_m"]["tier"].tolist()
+    tiers_explicit = generate_tables(cfg_explicit)["fct_m"]["tier"].tolist()
+    assert tiers_default == tiers_explicit
+
+
+def test_pool_trajectory_mode_consumes_no_rng_relative_to_no_pool_baseline():
+    """Trajectory-mode pool draws are deterministic from the trajectory
+    array; they must consume zero RNG so other RNG-driven columns on
+    the same fact stay byte-identical to a baseline without the pool
+    column at all."""
+    cfg_with_pool = _config_trajectory_pool(archetype_name="growth", mode_suffix=":trajectory")
+    fct_with = generate_tables(cfg_with_pool)["fct_m"]
+    with_m = fct_with["m"].tolist()
+
+    pool_col = next(c for c in cfg_with_pool.tables[2].columns if c.name == "tier")
+    baseline_tables = list(cfg_with_pool.tables)
+    fct_no_pool = baseline_tables[2].model_copy(
+        update={
+            "columns": [c for c in baseline_tables[2].columns if c.name != "tier"],
+        },
+    )
+    baseline_tables[2] = fct_no_pool
+    cfg_baseline = cfg_with_pool.model_copy(update={"tables": baseline_tables})
+    baseline_m = generate_tables(cfg_baseline)["fct_m"]["m"].tolist()
+    assert with_m == baseline_m, (
+        "trajectory-mode pool draws should consume zero RNG; metric "
+        "column m diverged when the pool column was present"
+    )
+    assert pool_col.source.endswith(":trajectory")
+
+
+def test_pool_source_unknown_mode_rejected():
+    """parse_source rejects ``pool:<name>:<garbage>`` so the surface is
+    typo-safe — same discipline as the existing pool-name validator."""
+    from plotsim.config import parse_source
+
+    with pytest.raises(ValueError, match="unknown mode"):
+        parse_source("pool:tier:bogus")
+
+
 def test_pool_still_rejected_on_per_period_fact():
-    """The widening adds per_entity_per_period — per_period (the
-    dim_date-style grain) still has no per-row entity binding, so
-    the validator must keep rejecting it."""
+    """The pool surface still rejects per_period (the dim_date-style
+    grain) — that grain has no per-row entity binding, so the
+    validator must reject it."""
     entity = Entity(name="e1", archetype="flat", size=1)
     pool_col = Column(
         name="payment_type",

@@ -1,4 +1,9 @@
-"""plotsim.tables — fact and event table orchestration (trajectory-first).
+"""Internal — not part of the public API. May change without notice between
+releases. For the supported public surface, use ``plotsim`` (workflow),
+``plotsim.types`` (typed objects), ``plotsim.debug`` (lineage tracing), or
+``plotsim.manifest`` (manifest sub-types).
+
+plotsim.tables — fact and event table orchestration (trajectory-first).
 
 What it does:
     Composes Mission 003 (trajectory), Mission 004 (metrics), and Mission 005
@@ -97,6 +102,9 @@ from plotsim.metrics import (
     generate_entity_metrics,
 )
 from plotsim.trajectory import compute_all_trajectories
+
+
+__all__ = ["generate_tables", "generate_tables_with_state"]
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -1265,20 +1273,21 @@ def _fact_vec_pool(parsed: PoolSource, ctx: dict):
     """Bulk per-row pool draw on a vectorized per_entity_per_period fact.
 
     Output is entity-major (matches ``entity_pk_repeated`` /
-    ``date_key_tiled`` layout). One bulk ``rng.integers`` draw per
-    entity sized to ``n_periods``, scattered into the contiguous
-    entity block. Per-entity draws keep ordering stable when entities
-    have heterogeneous pool sizes.
+    ``date_key_tiled`` layout).
+
+    Two selection modes are supported, picked by ``parsed.mode``:
+
+      * ``"uniform"`` (default) — one bulk ``rng.integers`` draw per
+        entity sized to ``n_periods``. Per-entity draws keep ordering
+        stable when entities have heterogeneous pool sizes; one RNG
+        draw per row.
+      * ``"trajectory"`` — per-row choice is a function of the entity's
+        trajectory position at that period:
+        ``choices[min(int(pos * N), N - 1)]``. Mirrors
+        ``_fact_vec_text_bucket``'s position → band mapping; consumes
+        zero RNG (deterministic from the trajectory array).
     """
-    del parsed  # PoolSource carries only a marker name; data is on col.value_pool.
     col = ctx["col"]
-    rng = ctx["rng"]
-    if rng is None:
-        raise ValueError(
-            f"fact column {col.name!r} has source {col.source!r} but no "
-            f"RNG was supplied to the vectorized fact builder; pool "
-            f"draws require the per-table RNG"
-        )
     if col.value_pool is None:
         raise ValueError(
             f"fact column {col.name!r} declares pool source {col.source!r} "
@@ -1288,6 +1297,45 @@ def _fact_vec_pool(parsed: PoolSource, ctx: dict):
     config = ctx["config"]
     n_periods = ctx["n_periods"]
     total_rows = ctx["total_rows"]
+
+    if parsed.mode == "trajectory":
+        trajectories_2d = ctx.get("trajectories_2d")
+        if trajectories_2d is None:
+            raise ValueError(
+                f"fact column {col.name!r} declares pool source "
+                f"{col.source!r} (mode=trajectory) but trajectories_2d was "
+                f"not threaded into the vectorized fact builder; this is an "
+                f"internal wiring bug, not a config error"
+            )
+        out = np.empty(total_rows, dtype=object)
+        cursor = 0
+        for entity_idx, entity in enumerate(config.entities):
+            choices = col.value_pool.get(entity.name)
+            if choices is None:
+                raise ValueError(
+                    f"fact column {col.name!r} value_pool has no entry for "
+                    f"entity {entity.name!r}; validate_value_pool_coverage "
+                    f"should have caught this at load"
+                )
+            n_choices = len(choices)
+            positions = trajectories_2d[entity_idx]
+            band = np.minimum(
+                (positions * n_choices).astype(np.int64),
+                n_choices - 1,
+            )
+            band = np.maximum(band, 0)
+            for k in range(n_periods):
+                out[cursor + k] = _coerce_static(choices[int(band[k])], col.dtype)
+            cursor += n_periods
+        return out
+
+    rng = ctx["rng"]
+    if rng is None:
+        raise ValueError(
+            f"fact column {col.name!r} has source {col.source!r} but no "
+            f"RNG was supplied to the vectorized fact builder; pool "
+            f"draws require the per-table RNG"
+        )
     out = np.empty(total_rows, dtype=object)
     cursor = 0
     for entity in config.entities:
@@ -4267,6 +4315,13 @@ def build_bridge_tables(
 
         first_fk_col = _bridge_fk_col_name(first_dim_tbl, scd_state)
         second_fk_col = _bridge_fk_col_name(second_dim_tbl, scd_state)
+        # Self-join: both FK columns would otherwise share a name; suffix
+        # with ``_a`` / ``_b`` so the bridge DataFrame stays well-formed.
+        # Convention shared with ``validate_bridge_integrity`` so the
+        # validator's column lookups land on the same names.
+        if first_dim_name == second_dim_name:
+            first_fk_col = f"{first_fk_col}_a"
+            second_fk_col = f"{second_fk_col}_b"
         if first_fk_col == second_fk_col:
             raise RuntimeError(
                 f"build_bridge_tables: bridge {bridge.name!r} would emit two "
@@ -4292,10 +4347,11 @@ def build_bridge_tables(
             )
             associations[bridge.name] = []
             continue
-        n_pool = len(second_pool)
 
+        is_self_join = first_dim_name == second_dim_name
         rows: list[dict[str, Any]] = []
         bridge_assoc_list: list[BridgeAssociation] = []
+        seen_undirected: set[tuple[Any, Any]] = set()
         for entity in config.entities:
             traj = trajectories.get(entity.name)
             if traj is None:
@@ -4304,7 +4360,16 @@ def build_bridge_tables(
                     f"trajectory; bridge cardinality is trajectory-driven"
                 )
             mean_position = float(np.mean(traj))
-            n = _compute_bridge_cardinality(bridge, mean_position, n_pool, rng)
+            first_fk_val = first_fk_by_entity[entity.name]
+            # Self-join: drop the entity's own FK from its candidate pool
+            # so a row never targets itself. ``second_pool`` order is
+            # preserved otherwise (deterministic enumeration the RNG walks).
+            if is_self_join:
+                entity_pool = [fk for fk in second_pool if fk != first_fk_val]
+            else:
+                entity_pool = second_pool
+            entity_pool_len = len(entity_pool)
+            n = _compute_bridge_cardinality(bridge, mean_position, entity_pool_len, rng)
 
             if n == 0:
                 bridge_assoc_list.append(
@@ -4316,8 +4381,8 @@ def build_bridge_tables(
                 )
                 continue
 
-            picked_idx = rng.choice(n_pool, size=n, replace=False)
-            picked_targets = [second_pool[int(i)] for i in picked_idx]
+            picked_idx = rng.choice(entity_pool_len, size=n, replace=False)
+            picked_targets = [entity_pool[int(i)] for i in picked_idx]
             bridge_assoc_list.append(
                 BridgeAssociation(
                     entity=entity.name,
@@ -4326,8 +4391,12 @@ def build_bridge_tables(
                 )
             )
 
-            first_fk_val = first_fk_by_entity[entity.name]
             for target in picked_targets:
+                if not bridge.directed:
+                    key = tuple(sorted([first_fk_val, target]))
+                    if key in seen_undirected:
+                        continue
+                    seen_undirected.add(key)
                 row: dict[str, Any] = {
                     first_fk_col: first_fk_val,
                     second_fk_col: target,

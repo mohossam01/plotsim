@@ -1350,8 +1350,9 @@ def generate_metrics_for_period(
         if v is None:
             out[em.name] = None
             continue
-        if noise is not None:
-            maybe_v = apply_noise(v, noise, rng, trajectory_position=trajectory_position)
+        em_noise = em.noise_override if em.noise_override is not None else noise
+        if em_noise is not None:
+            maybe_v = apply_noise(v, em_noise, rng, trajectory_position=trajectory_position)
             if maybe_v is None:
                 out[em.name] = None
                 continue
@@ -1979,8 +1980,9 @@ def generate_archetype_batch(
         traj_pos_t = float(traj[t])
         for j, em in enumerate(effective):
             col = correlated[:, j]
-            if noise is not None:
-                col = _apply_noise_batch(col, noise, rng, trajectory_position=traj_pos_t)
+            em_noise = em.noise_override if em.noise_override is not None else noise
+            if em_noise is not None:
+                col = _apply_noise_batch(col, em_noise, rng, trajectory_position=traj_pos_t)
             col = _clamp_and_round_batch(col, em)
             for i, ent in enumerate(batch_entities):
                 series[ent.name][em.name][t] = col[i]

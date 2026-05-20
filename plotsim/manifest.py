@@ -142,7 +142,13 @@ MANIFEST_FILENAME = "manifest.json"
 # Configs without correlations or seasonality emit a 1.10 manifest
 # byte-equivalent to 1.9 modulo the schema version string and the three
 # new empty containers.
-MANIFEST_SCHEMA_VERSION = "1.10"
+# Bumped 1.10 -> 1.11 for the additive ``per_metric_overrides`` field on
+# ``NoiseConfigInfo`` — populated when at least one metric declares
+# ``Metric.noise_override``, ``None`` otherwise. Emission criterion for
+# the whole ``noise_config`` block widens to also fire when any per-metric
+# override is configured, so the override fields are recoverable from the
+# manifest without re-reading the config.
+MANIFEST_SCHEMA_VERSION = "1.11"
 
 
 class _ManifestBase(BaseModel):
@@ -285,6 +291,34 @@ class EventFiring(_ManifestBase):
     entity: str
     table: str
     period_indices: list[int]
+
+
+class BridgeInfo(_ManifestBase):
+    """Per-bridge config + realized-shape summary.
+
+    Recorded once per declared bridge, separate from
+    ``BridgeAssociationRecord`` (which is per-(bridge, entity)). Carries
+    the bridge's static config surface (``directed`` flag, the two
+    connected dim names) and the realized count of bridge rows on disk.
+
+    Downstream consumers reading the manifest can:
+
+      * Tell a directed bridge from an undirected one without round-
+        tripping to the source YAML — the ``directed`` flag determines
+        whether ``(A, B)`` and ``(B, A)`` count as the same edge.
+      * Recover the on-disk row count without re-opening the bridge
+        CSV (or its parquet/jsonl/sql sibling).
+      * Identify self-join bridges (``left_dim == right_dim``).
+
+    Empty bridges (zero associations) still emit a record so the
+    bridge's existence on the config is observable.
+    """
+
+    name: str
+    directed: bool
+    left_dim: str
+    right_dim: str
+    association_count: int
 
 
 class BridgeAssociationRecord(_ManifestBase):
@@ -636,12 +670,19 @@ class NoiseConfigInfo(_ManifestBase):
     outlier_rate: float
     mcar_rate: float
     scale_with_trajectory: bool
-    # 0.6-M23: distribution family for the additive jitter branch.
-    # Default ``"gaussian"`` keeps the field readable on pre-M23 manifests
+    # Distribution family for the additive jitter branch.
+    # Default ``"gaussian"`` keeps the field readable on older manifests
     # on disk (they reparse cleanly with this as the inferred value).
     noise_family: str = "gaussian"
-    # 0.6-M23: only populated when ``noise_family == "student_t"``.
+    # Only populated when ``noise_family == "student_t"``.
     degrees_of_freedom: Optional[float] = None
+    # Per-metric noise overrides. When any metric declares
+    # ``Metric.noise_override``, this dict maps the metric name to its
+    # override record (same fields as the parent block, minus the
+    # nested ``per_metric_overrides`` field — overrides don't compose).
+    # ``None`` when no metric overrides the global. Additive — older
+    # manifests parse cleanly with this defaulted to ``None``.
+    per_metric_overrides: Optional[dict[str, "NoiseConfigInfo"]] = None
 
 
 class SeasonalDecomposition(_ManifestBase):
@@ -868,6 +909,7 @@ class ManifestSchema(_ManifestBase):
     trajectory_samples: list[TrajectorySample]
     event_firings: list[EventFiring]
     scd_events: list[SCDEvent] = []
+    bridges: list[BridgeInfo] = Field(default_factory=list)
     bridge_associations: list[BridgeAssociationRecord] = []
     quality_injections: list[QualityInjection] = []
     # M109: filled by ``output.write_tables`` right before the manifest
@@ -1999,6 +2041,20 @@ def build_manifest(
                     )
                 )
 
+    bridges_info: list[BridgeInfo] = []
+    for bridge in sorted(config.bridges, key=lambda b: b.name):
+        bridge_df = tables.get(bridge.name)
+        association_count = int(len(bridge_df)) if bridge_df is not None else 0
+        bridges_info.append(
+            BridgeInfo(
+                name=bridge.name,
+                directed=bool(bridge.directed),
+                left_dim=bridge.connects[0],
+                right_dim=bridge.connects[1],
+                association_count=association_count,
+            )
+        )
+
     # M111: read the load-time projection record off the config's private
     # attribute. ``None`` for runs whose user-specified matrix was already
     # PD (validator never set it); a non-empty list for runs where Higham
@@ -2202,16 +2258,35 @@ def build_manifest(
 
     outlier_injections = detect_outlier_injections(config)
 
-    # 0.6-M22 / 0.6-M23: emit the noise-model record when EITHER the
-    # heteroscedastic lane is engaged (M22) OR a non-default noise family
-    # is configured (M23). Default-family default-amplitude configs leave
+    # Emit the noise-model record when EITHER the heteroscedastic lane
+    # is engaged OR a non-default noise family is configured OR any
+    # metric declares a ``noise_override``. Default-family default-
+    # amplitude configs with no per-metric override leave
     # ``noise_config=None`` so the manifest stays byte-equivalent to
-    # pre-M22 modulo the schema version bump.
+    # the historical baseline modulo the schema version bump.
     noise_config_info: Optional[NoiseConfigInfo] = None
+    per_metric_overrides: Optional[dict[str, NoiseConfigInfo]] = None
+    overrides_raw = {
+        m.name: m.noise_override for m in config.metrics if m.noise_override is not None
+    }
+    if overrides_raw:
+        per_metric_overrides = {
+            name: NoiseConfigInfo(
+                gaussian_sigma=float(ov.gaussian_sigma),
+                outlier_rate=float(ov.outlier_rate),
+                mcar_rate=float(ov.mcar_rate),
+                scale_with_trajectory=bool(getattr(ov, "scale_with_trajectory", False)),
+                noise_family=str(getattr(ov, "noise_family", "gaussian")),
+                degrees_of_freedom=(
+                    float(ov.degrees_of_freedom) if ov.degrees_of_freedom is not None else None
+                ),
+            )
+            for name, ov in overrides_raw.items()
+        }
     if config.noise is not None:
         heteroscedastic = getattr(config.noise, "scale_with_trajectory", False)
         family = getattr(config.noise, "noise_family", "gaussian")
-        if heteroscedastic or family != "gaussian":
+        if heteroscedastic or family != "gaussian" or per_metric_overrides is not None:
             noise_config_info = NoiseConfigInfo(
                 gaussian_sigma=float(config.noise.gaussian_sigma),
                 outlier_rate=float(config.noise.outlier_rate),
@@ -2223,6 +2298,7 @@ def build_manifest(
                     if config.noise.degrees_of_freedom is not None
                     else None
                 ),
+                per_metric_overrides=per_metric_overrides,
             )
 
     # Schema 1.10: seasonal-decomposition snapshot + per-pair OLS
@@ -2274,6 +2350,7 @@ def build_manifest(
         trajectory_samples=trajectory_samples,
         event_firings=event_firings,
         scd_events=scd_events,
+        bridges=bridges_info,
         bridge_associations=bridge_associations,
         quality_injections=[],
         correlation_adjustments=correlation_adjustments,
@@ -2321,6 +2398,7 @@ __all__ = [
     "MANIFEST_FILENAME",
     "MANIFEST_SCHEMA_VERSION",
     "BridgeAssociationRecord",
+    "BridgeInfo",
     "ActiveWindow",
     "CausalEdge",
     "CorrelationAdjustment",

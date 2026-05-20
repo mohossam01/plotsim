@@ -1976,6 +1976,12 @@ def validate_bridge_integrity(
         second_dim_tbl = next(t for t in config.tables if t.name == second_dim_name)
         first_fk_col = _fk_col_name(first_dim_tbl)
         second_fk_col = _fk_col_name(second_dim_tbl)
+        # Self-join: builder suffixes FK columns ``_a`` / ``_b`` so the
+        # two same-named PKs don't collide. Mirror that here so lookups
+        # land on the actual columns.
+        if first_dim_name == second_dim_name:
+            first_fk_col = f"{first_fk_col}_a"
+            second_fk_col = f"{second_fk_col}_b"
 
         for col_name in (first_fk_col, second_fk_col):
             if col_name not in df.columns:
@@ -2070,8 +2076,11 @@ def validate_bridge_integrity(
                 )
 
             # Cardinality: per-entity association count within [min, max].
+            # Skipped on undirected bridges — dedup drops one of each
+            # (A, B) / (B, A) pair, so the on-disk per-entity count can
+            # legitimately fall below the sampler-side ``min``.
             counts = df.groupby(first_fk_col, sort=False).size()
-            min_n = bridge.cardinality.min
+            min_n = 0 if not bridge.directed else bridge.cardinality.min
             max_n = bridge.cardinality.max
             offenders = counts[(counts < min_n) | (counts > max_n)]
             if not offenders.empty:
@@ -2845,6 +2854,10 @@ def validate_advanced(config: PlotsimConfig) -> list[str]:
             second_dim_count = per_entity_dim_table_count[second_dim]
         elif second_dim in per_reference_dim_static_count:
             second_dim_count = per_reference_dim_static_count[second_dim]
+        # Self-join: each entity is excluded from its own candidate pool,
+        # so the effective pool size is ``second_dim_count - 1``.
+        if second_dim_count is not None and bridge.connects[0] == bridge.connects[1]:
+            second_dim_count = max(0, second_dim_count - 1)
         if second_dim_count is not None and bridge.cardinality.max > second_dim_count:
             errors.append(
                 f"bridge {bridge.name!r} cardinality.max "

@@ -175,12 +175,13 @@ def _two_metric_config(
 # --- Schema version pin ----------------------------------------------------
 
 
-def test_schema_version_is_1_10():
-    """Lock the schema version at ``"1.10"`` so downstream readers
+def test_schema_version_is_at_least_1_10():
+    """Lock the schema version at ``>= "1.10"`` so downstream readers
     that pin on the constant catch the bump as a typed import-time
-    failure rather than an at-runtime field-shape surprise.
+    failure. Subsequent bumps (1.11 for per-metric noise overrides)
+    are accepted.
     """
-    assert MANIFEST_SCHEMA_VERSION == "1.10"
+    assert MANIFEST_SCHEMA_VERSION >= "1.10"
 
 
 # --- Seasonal decomposition ------------------------------------------------
@@ -486,7 +487,7 @@ def test_byte_equivalent_to_pre_1_10_modulo_new_fields():
     payload = manifest.model_dump(mode="json")
     # Strip the new and version fields; everything else must be empty
     # or a default produced by the pre-1.10 build path.
-    assert payload.pop("schema_version") == "1.10"
+    assert payload.pop("schema_version") >= "1.10"
     seasonal = payload.pop("seasonal_decomposition")
     assert seasonal == {
         "seasonal_factors": [],

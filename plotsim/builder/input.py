@@ -121,6 +121,19 @@ class MetricInput(BaseModel):
     # ``delay`` to be set — decay without a base lag is meaningless.
     decay_window: Optional[int] = Field(default=None, ge=1, le=10_000)
     decay_kernel: Literal["geometric", "linear"] = "geometric"
+    # Per-metric noise override. The ``mode="before"`` validator accepts
+    # the same shorthand as the top-level ``noise`` field — a preset name
+    # (``"realistic"``, ``"dirty"``, ...), a dict of ``NoiseInput``
+    # parameters, or a constructed ``NoiseInput``. The annotation is
+    # narrowed to the post-coercion type for downstream consumers.
+    # ``None`` (default) means "fall back to the run-wide noise".
+    # Translated onto ``Metric.noise_override`` by the interpreter.
+    noise: Optional["NoiseInput"] = None
+
+    @field_validator("noise", mode="before")
+    @classmethod
+    def _coerce_metric_noise(cls, v: Any) -> Any:
+        return _coerce_noise(v) if v is not None else v
 
     @field_validator("name")
     @classmethod
@@ -1098,6 +1111,7 @@ class BridgeInput(BaseModel):
     right: str = Field(min_length=1)
     cardinality: tuple[int, int]
     driver: Optional[str] = None
+    directed: bool = True
     columns: list[BridgeColumnInput] = Field(default_factory=list, max_length=20)
 
     @field_validator("name")
@@ -1226,6 +1240,23 @@ class OutputInput(BaseModel):
     denormalized: bool = False
     partition_by: Optional[str] = None
     sql_dialect: Literal["postgresql", "mysql", "sqlite"] = "postgresql"
+
+
+class ManifestInput(BaseModel):
+    """Manifest-emission toggle.
+
+    1:1 mirror of the engine's ``ManifestConfig`` (the ``include``
+    field — manifest details like ``trajectory_sample_rate`` stay on
+    the engine model for power users). ``include=True`` (default)
+    writes ``manifest.json`` alongside the table files;
+    ``include=False`` suppresses it. Useful for tests and
+    micro-benchmarks where the manifest payload would dominate the
+    write cost.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    include: bool = True
 
 
 class SourceInput(BaseModel):
@@ -1507,6 +1538,7 @@ class UserInput(BaseModel):
     # byte-for-byte (no noise, csv to ``output/``, en_US faker locale).
     noise: Optional[NoiseInput] = None
     output: Optional[OutputInput] = None
+    manifest: Optional["ManifestInput"] = None
     locale: Union[str, list[str]] = "en_US"
 
     # ── Pre-normalisation: accept tuple/string shorthand on inputs ─────────

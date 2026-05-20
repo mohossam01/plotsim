@@ -160,6 +160,7 @@ def test_column_types_cover_every_interpreter_stem():
         "id",
         "ref.{dim}",
         "metric.{name}",
+        "lag.{metric}:periods:{N}",
         "faker.{kind}",
         "static.{value}",
         "segment.count",
