@@ -2017,18 +2017,22 @@ class Table(_Frozen):
         )
 
     @model_validator(mode="after")
-    def _count_only_on_variable_dim(self) -> "Table":
-        # M117: ``count`` is the sub-entity dim row multiplier and is only
-        # meaningful on variable-grain dim tables. Default 1 is always valid;
-        # any larger value on a non-(dim+variable) table is rejected so the
-        # field never silently no-ops.
-        if self.count > 1 and not (self.type == "dim" and self.grain == "variable"):
+    def _count_only_on_variable_or_reference_dim(self) -> "Table":
+        # ``count`` declares the row multiplier on sub-entity (variable-grain)
+        # dim tables and the row floor on reference (per_reference) dim
+        # tables. Default 1 is always valid; any larger value on any other
+        # table shape is rejected so the field never silently no-ops.
+        if self.count > 1 and not (
+            self.type == "dim" and self.grain in ("variable", "per_reference")
+        ):
             raise ValueError(
                 f"table {self.name!r} has count={self.count} but type="
                 f"{self.type!r} grain={self.grain!r}; Table.count > 1 is only "
-                f"valid on dim tables with grain='variable' (sub-entity dims). "
-                f"Default count=1 produces 'one row per parent' on per_entity "
-                f"dim children."
+                f"valid on dim tables with grain='variable' (sub-entity dims) "
+                f"or grain='per_reference' (reference dims, where count is "
+                f"the row-count floor cycling the longest static column to "
+                f"fill). Default count=1 produces 'one row per parent' on "
+                f"per_entity dim children."
             )
         return self
 
