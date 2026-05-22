@@ -1,0 +1,52 @@
+flowchart LR
+    %% Three input paths
+    YAML["YAML config"]
+    PY["Python · create&#40;&#41;"]
+    CLI["CLI · plotsim run"]
+
+    %% Audit surface (read-only, post-generation)
+    INS(["debug · trace_metric_cell"])
+
+    %% All three converge on the builder
+    YAML --> BUILD
+    PY --> BUILD
+    CLI --> BUILD
+
+    BUILD["Builder · interpret<br/>UserInput → PlotsimConfig"]
+
+    %% Schema gate
+    BUILD --> SCHEMA
+    SCHEMA{{"Schema gate<br/>Pydantic + cell-budget"}}
+
+    %% Engine — trajectory hub
+    SCHEMA --> TRAJ
+    TRAJ(((Trajectory<br/>engine)))
+
+    %% Generation-mode decision (only on the fact-table path)
+    TRAJ -->|"position p"| MODE{"Mode<br/>serial / vectorized<br/>(auto: group ≥ 50)"}
+
+    %% Direct & transitive consumers
+    MODE --> METR["Metrics → Facts"]
+    TRAJ -->|"banding"| SCDB["Bands → SCD-2 dims"]
+    METR -->|"threshold on value"| EVTR["Triggers → Events"]
+
+    %% Architectural firewall — static / pool dims bypass trajectory
+    SCHEMA -.firewall.-> SDIMS["Static + pool dims"]
+
+    %% Quality injection (deliberate defects)
+    METR --> QLT
+    EVTR --> QLT
+    SCDB --> QLT
+    SDIMS --> QLT
+    QLT["Quality injection<br/>nulls · dupes · type-mismatch · late-arrival"]
+
+    %% Validation (integrity checks)
+    QLT --> VAL["Validators<br/>FK · PK · temporal · PSD"]
+
+    %% Outputs diverge
+    VAL --> CSV[("CSV / Parquet")]
+    VAL --> MAN[("manifest.json")]
+    VAL --> RPT[("validation report")]
+
+    %% Audit back-edge
+    MAN -.audit.-> INS

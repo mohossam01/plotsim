@@ -1,0 +1,539 @@
+plotsim - Generate multi-table synthetic datasets with behavioral trajectories.
+Same seed in, same output out. Trajectory-first: every metric value at every
+(entity, period) cell is derived from one trajectory position.
+
+================================================================================
+PUBLIC API SURFACE
+================================================================================
+
+plotsim has four public namespaces. Anything else is internal implementation
+detail and may change without notice between releases.
+
+plotsim                 Workflow functions. Single import for most users.
+  create(**kwargs) -> PlotsimConfig
+      Build a config from kwargs. See BUILDER YAML SCHEMA below.
+  create_from_yaml(path: str | Path) -> PlotsimConfig
+      Load and build from a builder-shape YAML file.
+  load_template(name: str) -> PlotsimConfig
+      Load a bundled template (banking, health, hr, marketing, retail, saas).
+  list_templates() -> list[str]
+      Return bundled template names sorted alphabetically.
+  run(config, output_dir=None, *, seed=None, strict=False) -> Path
+      Single-call pipeline: generate -> validate -> manifest -> write.
+      Mirrors the CLI `plotsim run`. Returns the resolved output dir.
+  generate_tables(config: PlotsimConfig, rng=None) -> dict[str, DataFrame]
+      Run the engine. Returns a dict keyed by table name.
+  validate(config, tables) -> ValidationReport
+      Run post-generation validation (eleven checks: correlation_psd,
+      pk_uniqueness, fk_integrity, date_spine, causal_coherence,
+      null_policy, empty_event_table, cross_dim_fk_cardinality,
+      temporal_coherence, scd_integrity, bridge_integrity).
+  write_tables(tables, config, report=None, output_dir=None,
+               generated_at=None, manifest=None) -> Path
+      Write every table plus config.yaml, validation_report.txt,
+      manifest.json. Accepts any caller-supplied output path.
+  write_single_table(name, df, output_dir, config=None) -> Path
+      Write one named table.
+  write_config_copy(config, output_dir) -> Path
+      Write a round-trippable copy of the resolved config to
+      <output>/config.yaml.
+  write_validation_report(report, output_dir, generated_at=None,
+                          config=None) -> Path
+      Write the validation report to <output>/validation_report.txt.
+  __version__: str
+      Current release version (0.7.0).
+
+plotsim.types           Typed objects for annotations and model_copy mutations.
+  PlotsimConfig             Engine config; load from YAML via
+                            PlotsimConfig.from_yaml(path).
+  NoiseConfig, HoldoutConfig, OutputConfig, EntityFeaturesConfig,
+  EntityOverrides           Builder sub-models, mutate via model_copy.
+  ManifestSchema            Strict-typed view of manifest.json.
+  ValidationReport          Result type from plotsim.validate.
+
+plotsim.debug           Cell-lineage tracing tools.
+  trace_metric_cell(config, entity_name, period_index, metric_name,
+                    seed=None) -> TraceResult
+      Reconstruct the full pipeline path for one (entity, period, metric)
+      cell. Returns a TraceResult with trajectory_position,
+      distribution_center, correlated_draw, noised_value, realized_cell,
+      etc.
+  TraceResult                  Frozen dataclass payload of trace_metric_cell.
+  EntityNotFound,
+  PeriodOutOfRange,
+  MetricNotFound               Subclasses of KeyError/IndexError/KeyError
+                               raised on bad inputs.
+
+plotsim.manifest        Typed manifest sub-fields for strict-typed consumers.
+  build_manifest(config, trajectories, tables, sample_rate=None,
+                 scd_state=None, bridge_state=None,
+                 entity_metrics=None) -> ManifestSchema
+      Assemble the manifest payload from a generation run.
+  write_manifest(manifest, output_dir) -> Path
+      Serialize a ManifestSchema to <output_dir>/manifest.json.
+  ManifestSchema, MANIFEST_SCHEMA_VERSION, MANIFEST_FILENAME
+  EntityArchetypeAssignment, ActiveWindow, TreatmentAssignment,
+  TreatmentCohort, TrajectorySample, EventFiring, SCDEvent,
+  BridgeAssociationRecord, BridgeInfo, HoldoutInfo, NoiseConfigInfo,
+  OutlierInjection, ParentChildRelation, QualityInjection,
+  RegressionPair, SeasonalDecomposition, SourceEntityMapping,
+  VariancePartition, GPKernelFit, CausalEdge, CorrelationAdjustment,
+  CorrelationCompensation, CorrelationEntry, config_sha256
+
+Canonical workflow examples:
+
+  import plotsim
+  cfg = plotsim.create(...)                          # or plotsim.load_template("saas")
+  plotsim.run(cfg, "./out")                          # generates manifest.json
+
+  # Annotations / mutations
+  from plotsim.types import PlotsimConfig, NoiseConfig
+  cfg = cfg.model_copy(update={"noise": NoiseConfig(gaussian_sigma=0.05)})
+
+  # Round-trip an engine-direct YAML
+  from plotsim.types import PlotsimConfig
+  cfg = PlotsimConfig.from_yaml("output/config.yaml")
+
+  # Cell-level lineage trace
+  from plotsim.debug import trace_metric_cell
+  result = trace_metric_cell(cfg, "growers_0001", 6, "mrr")
+
+Anything outside the four namespaces above (plotsim.tables,
+plotsim.config, plotsim.metrics, plotsim.output, plotsim.entity_features,
+plotsim.trajectory, plotsim.dimensions, plotsim.gp, plotsim.quality,
+plotsim.holdout, plotsim.multi_source, plotsim.denormalize,
+plotsim.outlier_injections, plotsim.curves, plotsim.schema,
+plotsim.log_writer, plotsim.validation, plotsim.builder.*) is internal
+and may change between releases. The deprecated plotsim.inspect alias
+re-exports plotsim.debug with a DeprecationWarning and will be removed
+in 0.8.0.
+
+================================================================================
+CLI
+================================================================================
+
+plotsim run <config.yaml> [-o OUTPUT_DIR] [-s SEED] [-v|--validate]
+                          [--strict] [-q|--quiet] [--allow-large-dataset]
+    Generate dataset from config. Accepts builder-shape or engine-direct
+    YAML (engine-direct routes through PlotsimConfig.from_yaml).
+    --strict aborts before write if validation has errors.
+    --allow-large-dataset opts above the 2,000,000 cell soft budget.
+
+plotsim validate <config.yaml> [--config-only] [--allow-large-dataset]
+    Load-time validation only. No generation, no output.
+
+plotsim info <config.yaml> [--allow-large-dataset]
+    Preview entity counts, periods, table counts, estimated rows.
+
+plotsim list-templates
+    List bundled templates with one-line descriptions.
+
+plotsim template <name> [-o PATH]
+    Copy a bundled template's YAML to PATH (or stdout). Names:
+    banking, health, hr, marketing, retail, saas.
+
+plotsim schema [-o PATH]
+    Emit JSON Schema for PlotsimConfig. Pass -o - for stdout.
+
+plotsim --version
+
+================================================================================
+BUNDLED TEMPLATES
+================================================================================
+
+banking    Retail banking - accounts, loans, transactions, credit risk.
+           SCD2 credit-score band; parent/child loan applications + documents;
+           customer-product M:N bridge; CDC on loan applications; student-t
+           noise; A/B treatment on new_customer; 3-period holdout.
+
+health     Clinical analytics - encounters, labs, prescriptions, outcomes.
+           SCD2 risk stratification; parent/child encounters + lab results;
+           cross-fact FK prescriptions->encounters; patient-diagnosis M:N
+           bridge; per-metric treatment on medication_adherence; CDC on
+           encounters; heteroscedastic noise; 3-period holdout.
+
+hr         HR talent, performance, compensation, attrition.
+           SCD2 job level; employee-project M:N bridge; manager hierarchy
+           via reference dim; CDC on compensation; narrative review notes
+           + bucket review outcomes; enforce_order lifecycle; quality
+           injection on engagement, attendance, training events.
+
+marketing  Marketing campaign performance - spend, reach, conversion, revenue.
+           SCD2 campaign phase; CDC on campaign performance; per-metric
+           treatment on conversion_rate (awareness_builder); funnel-stage
+           bucket; pool-driven pause-reason events; quality injection on
+           spend, clicks, funnel.
+
+retail     Omnichannel retail - customers, orders, returns, loyalty.
+           SCD2 loyalty tier; parent/child orders + line items; cross-fact
+           FK returns->orders; customer-promotion M:N bridge; CDC on orders;
+           narrative review text; multi-locale faker (en_US, en_GB, fr_FR,
+           de_DE); quality injection on activity, sessions, orders.
+
+saas       B2B SaaS customer success, engagement, revenue.
+           SCD2 plan tier; sub-entity dim_user (4 users per company);
+           reference dim_support_category; CDC on revenue; heteroscedastic
+           noise; denormalized output; quality injection on engagement,
+           logins, revenue.
+
+================================================================================
+BUILDER YAML SCHEMA (the create() kwargs surface, 1-1 with the YAML form)
+================================================================================
+
+Top-level fields:
+
+about: str                              # required, plain-language summary
+unit: str                               # required, the per-row entity ("customer", "company", "patient", ...)
+window:                                 # required
+  start: str                            # "2024-01" (monthly), "2024-01-01" (daily), etc.
+  end: str
+  every: "monthly" | "weekly" | "daily"  # default "monthly"
+  # OR tuple shorthand: ("2024-01", "2024-12", "monthly")
+
+seed: int | None                        # default None - secrets-derived. 0..2**32-1 when set.
+
+metrics: list[MetricInput]              # required, 1..50 entries
+segments: list[SegmentInput]            # required, 1..n with total entity cap 100,000
+connections: list[ConnectionInput]      # optional, 0..1225 entries
+connection_phases: list[ConnectionPhase] # optional, 0..64 entries
+lifecycle: LifecycleInput | None        # optional
+dimensions: list[DimInput]              # optional, omit for auto-generation
+facts: list[FactInput]                  # optional, omit for auto-generation
+events: list[EventInput]                # optional
+seasonality: list[SeasonalEffectInput]  # optional, 0..12 entries
+bridges: list[BridgeInput]              # optional, 0..20 entries
+quality: list[QualityIssueInput]        # optional, 0..50 entries
+holdout: HoldoutInput | None            # optional. Combines with quality:
+                                        # corrupted fact tables are sliced by
+                                        # date_key, so both _train and _holdout
+                                        # files carry their share of issues.
+entity_features: bool | dict | None     # optional. true -> defaults; dict for {metrics, include_labels}.
+sources: list[SourceInput]              # optional, 0 or 2..5 entries
+noise: NoiseInput | str | None          # optional. String preset: clean, slightly_messy, realistic, dirty
+                                        # (aliases: perfectly_clean, messy, very_messy)
+output: OutputInput | str | None        # optional. String shorthand: csv, parquet, jsonl, sql
+locale: str | list[str]                 # default "en_US"
+
+MetricInput:
+  name: str                             # alphanumeric + underscores
+  type: "score" | "amount" | "count" | "index"
+  polarity: "positive" | "negative"
+  label: str | None
+  range: [min, max] | None              # required for amount/index; rejected for count; defaults to [0, 1] for score
+  follows: str | None                   # name of driver metric (causal lag)
+  delay: int | None                     # >= 1; required when follows is set
+  decay_window: int | None              # 1..10000; opt-in adstock decay
+  decay_kernel: "geometric" | "linear"  # default geometric
+  seasonal_sensitivity: float           # default 1.0
+  distribution: "lognorm" | "gamma" | "poisson" | "beta" | "normal" | "weibull" | None
+  distribution_params: dict | None      # required keys per family:
+                                        #   lognorm: {s}; gamma: {shape}; poisson: {};
+                                        #   beta: {alpha, beta} + optional {scale};
+                                        #   normal: {sigma}; weibull: {shape}
+
+SegmentInput:
+  name: str
+  count: int                            # 3..5000
+  archetype: str                        # one of growth, decline, flat, seasonal, accelerating, spike_then_crash
+                                        #   composite DSL: "flat > decline @ 10"
+                                        #   "growth > spike_then_crash > flat @ 6 @ 12"
+  label: str | None
+  attributes: dict[str, str | list[str]]  # values become pool.<attr> column sources
+  baseline: dict[str, "high" | "mid" | "low"]  # per-metric value-range narrowing
+  seasonal_sensitivity: float           # default 1.0
+  arrival: ArrivalDistribution | None
+  treatment: TreatmentConfig | None
+
+ArrivalDistribution (one of):
+  {kind: uniform, start: int = 0, end: int | None}
+  {kind: linear, start: int = 0, end: int | None, direction: "increasing" | "decreasing"}
+  {kind: step, blocks: [{period: int, fraction: float}, ...]}  # fractions sum to 1.0
+  {kind: explicit, start_periods: list[int]}  # length must equal segment count
+
+TreatmentConfig:
+  fraction: float                       # 0..1, share in treatment arm
+  lift_log_odds: float                  # known effect size
+  start_period: int                     # default 0
+  treatment_label: str                  # default "treatment"
+  control_label: str                    # default "control"
+  target_metric: str | None             # narrow lift to one metric
+
+ConnectionInput (accepted shapes):
+  "metric_a relationship_word metric_b"   # 3-token string
+  "metric_a 0.42 metric_b"                # numeric coefficient
+  (metric_a, "driven_by", metric_b)       # tuple
+  (metric_a, 0.42, metric_b)              # tuple, numeric
+  {metric_a: ..., relationship: ..., metric_b: ...}
+  {metric_a: ..., coefficient: 0.42, metric_b: ...}
+
+Relationship vocabulary (word -> coefficient):
+  mirrors:        0.75
+  driven_by:      0.55
+  related:        0.40
+  hints_at:       0.20
+  independent:    0.00
+  hints_against: -0.20
+  resists:       -0.40
+  opposes:       -0.55
+  inverts:       -0.75
+
+ConnectionPhase:
+  start_period: int                     # inclusive
+  end_period: int                       # inclusive
+  connections: list[ConnectionInput]
+
+LifecycleInput:
+  track: str                            # name of metric to track
+  stages: list[{name: float}]           # ascending thresholds in [0, 1]
+  enforce_order: bool                   # default False
+  downgrade_delay: int | None           # 1..120; hysteresis under enforce_order
+
+DimInput:
+  name: str
+  columns: list[ColumnInput]
+  per: "period" | "unit" | None         # per_period or per_entity
+  reference: bool                       # default False; mutually exclusive with per
+  count: int                            # default 1; sub-entity multiplier
+
+FactInput:
+  name: str
+  columns: list[ColumnInput]
+  metrics: list[str]                    # metric names exposed in this fact
+  cdc: bool                             # default False; adds _inserted_at/_updated_at/_op
+  row_count_driver: str | None          # for variable-grain parent
+  row_count_scale: float | None         # paired with row_count_driver
+  parent_table: str | None              # for per_parent_row child
+  children_per_row: (int, int) | None   # paired with parent_table; inclusive (min, max)
+
+EventInput:
+  name: str
+  columns: list[ColumnInput]
+  trigger: "proportional" | "threshold"
+  driver: str | None                    # proportional: metric name
+  scale: float | None                   # proportional: row_count = round(driver * scale)
+  metric: str | None                    # threshold: metric to watch
+  above: float | None                   # threshold direction (exactly one of above/below)
+  below: float | None
+  for_periods: int | None               # threshold: consecutive period requirement (YAML accepts 'for' too)
+  log_format: str | None                # optional log-file companion template
+  log_filename: str | None              # defaults to <event_name>.log
+
+ColumnInput:
+  name: str
+  type: str                             # see COLUMN TYPE VOCABULARY below
+  # type-specific subfields:
+  tracks: str | None                    # scd: metric to track
+  tiers: list[str] | None               # scd: band labels
+  at: list[float] | None                # scd: thresholds, ascending in (0, 1)
+  labels: list[str] | None              # bucket: 2..20 unique band labels
+  template: str | None                  # narrative: {slot} template
+  lexicons: dict | None                 # narrative: {segment: {slot: {band: [phrase, ...]}}}
+  bands: list[str] | None               # narrative: defaults ["low", "mid", "high"]
+  nested_schema: dict[str, str] | None  # struct: {field: int|float|string|boolean}
+  array_element_type: str | None        # array: int|float|string|boolean
+  array_length: int | None              # array: 1..100, default 3
+  range: [num, num] | None              # range column bounds
+
+BridgeInput:
+  name: str
+  left: str                             # dim name (must be per_entity)
+  right: str                            # dim name (per_entity or per_reference)
+  cardinality: (int, int)               # inclusive (min, max)
+  driver: str | None                    # optional metric for trajectory-driven bias
+  columns: list[BridgeColumnInput]      # 0..20; type restricted to metric/static/faker
+
+SeasonalEffectInput:
+  months: tuple[int, ...]               # 1..12, unique within one effect
+  strength: float
+
+QualityIssueInput:
+  table: str
+  issue: "null_injection" | "duplicate_rows" | "type_mismatch" |
+         "late_arrival" | "schema_drift" | "volume_anomaly"
+  rate: float                           # 0..1
+  column: str | None                    # required for null_injection, type_mismatch, schema_drift
+  seed_offset: int                      # default 0
+  # volume_anomaly-only fields:
+  mode: "spike" | "drop" | None
+  period: int | None                    # exactly one of period or periods
+  periods: list[int] | None
+
+HoldoutInput:
+  target: str                           # metric name; must resolve to numeric fact column
+  periods: int                          # >= 1
+  min_training_periods: int             # default 3
+
+EntityFeaturesInput:
+  metrics: list[str]                    # default [] = every numeric metric
+  include_labels: bool                  # default True
+
+SourceInput:
+  name: str
+  key_scheme: "prefix_padded" | "numeric" | "uuid_short"   # default prefix_padded
+  name_drift_rate: float                # 0..1, default 0.0
+  attribute_drift_rate: float           # 0..1, default 0.0
+
+NoiseInput:
+  gaussian_sigma: float                 # 0..5, default 0.0
+  outlier_rate: float                   # 0..1, default 0.0
+  mcar_rate: float                      # 0..1, default 0.0
+  scale_with_trajectory: bool           # default False
+  noise_family: "gaussian" | "student_t" | "laplace"   # default gaussian
+  degrees_of_freedom: float | None      # required for student_t, rejected otherwise
+
+OutputInput:
+  format: "csv" | "parquet" | "jsonl" | "sql"   # default csv
+  directory: str                        # default "output"
+  cell_budget: int | None               # default None = 2_000_000 (or PLOTSIM_CELL_BUDGET env)
+  denormalized: bool                    # default False
+  partition_by: str | None              # parquet-only
+  sql_dialect: "postgresql" | "mysql" | "sqlite"   # default postgresql
+
+================================================================================
+COLUMN TYPE VOCABULARY
+================================================================================
+
+Per ColumnInput.type:
+
+id                              Sequential PK (prefix auto-derived from table name).
+ref.<table>                     Foreign key into <table> (the parent dim's PK column).
+metric.<name>                   Metric value from trajectory.
+faker.<kind>                    Faker provider (name, company, email, sentence, year, bothify, ...).
+geo.<field>                     Row-coherent geo bundle (city, country, country_code, region, lat, lon).
+static.<value>                  Constant or cycled comma-list (static.a,b,c rotates rows).
+pool.<attr>                     Per-entity choice from segment.attributes[<attr>].
+range                           Per-row uniform draw; requires range: [min, max].
+bucket                          Trajectory band; requires labels: [2..20 unique].
+narrative                       Per-segment lexicon; requires template + lexicons; optional bands.
+struct                          Nested cell; requires nested_schema.
+array                           Nested list cell; requires array_element_type.
+scd                             SCD2 trigger; requires tracks + tiers + at.
+timestamp                       Per-row datetime; facts anchor to period start, events distribute within period.
+flag                            Boolean.
+date | int | string | float     Bare dtype (dim_date columns only).
+segment.count                   Per-entity copy of segment's original count (dim columns only).
+
+Validity matrix (column type x table grain):
+                              dim     dim         dim         fact            fact   fact      fact            event
+                              per_    per_        per_        per_entity_     per_   variable  per_parent_row  variable
+                              entity  period      reference   per_period      period
+  id                          y       y           y           y               y      y         y               y
+  ref.<table>                 y       y           y           y               y      y         y               y
+  metric.<name>               n       n           n           y               y      n         n               n
+  faker.<kind>                y       y           y           y(scalar path)  y      y         y               y
+  geo.<field>                 y       y           y           y               y      y         y               y
+  static.<value>              y       y           y           y               y      y         y               y
+  pool.<attr>                 y       n           n           y               n      y         y               y
+  range                       y       y           y           y               y      y         y               y
+  bucket                      n       n           n           y               n      n         n               n
+  narrative                   n       n           n           y(scalar only)  n      n         n               n
+  struct / array              n       n           n           y(scalar path)  n      n         n               n
+  scd                         y       n           n           n               n      n         n               n
+  timestamp                   n       n           n           y               n      y         y               y
+  flag                        y       y           y           y               y      y         y               y
+  date | int | string | float n       y           n           n               n      n         n               n
+                              (dim_date only)
+  segment.count               y       n           n           n               n      n         n               n
+
+Notes:
+- Bridge metric columns are restricted to: metric.<name>, static.<value>, faker.<kind>. Period-anchored
+  sources (ref.dim_date.*, derived:period_index, threshold:, proportional:, lag:, generated:timestamp/...)
+  are rejected on bridges.
+- Variable-grain facts cannot carry metric.<name> columns (per-instance metrics are ambiguous when multiple
+  rows share one trajectory position).
+- pool.<attr> sources require value_pool keys to cover every entity producing rows in the table.
+- narrative columns force the scalar fact-builder path (RNG ordering preserved).
+- faker, narrative, and nested cells all force the scalar path.
+
+================================================================================
+CAPS AND LIMITS
+================================================================================
+
+metrics: 50
+correlations: 1,225 (50-choose-2)
+correlation_phases: 64
+seasonality effects: 12
+segments: total entities <= 100,000
+segment.count per segment: 3..5,000
+archetype curve_segments: 10
+fact tables: 50
+columns per table: 100
+bridges: 20
+bridge metrics per bridge: 20
+quality issues: 50
+window span: monthly 360, weekly 1,560, daily 3,650 periods
+causal_lag.lag_periods: monthly 120, weekly 520, daily 3,650
+cell budget soft cap: 2,000,000 (override via output.cell_budget, PLOTSIM_CELL_BUDGET, --allow-large-dataset)
+cell budget hard ceiling: 50,000,000 (not overridable)
+
+================================================================================
+MANIFEST SCHEMA (manifest.json)
+================================================================================
+
+schema_version: "1.11"
+seed: int
+config_sha256: str                       # 64-char SHA-256 of JSON config dump
+archetype_assignments: list              # per-entity archetype + treatment record
+trajectory_samples: list                 # sampled entity trajectories
+event_firings: list                      # per-(entity, period) event emissions
+scd_events: list                         # SCD2 transitions
+bridge_associations: list                # bridge row records
+quality_injections: list                 # original row indices + clean values per issue
+holdout: HoldoutInfo | null              # cutoff, holdout/training periods
+correlation_adjustments: list            # Higham PD projection records
+correlation_compensations: list          # trajectory-aware compensation records (incl. infeasible)
+correlation_phases: list                 # per-phase compensations/adjustments
+bypass_fallback_counts: dict             # always {} on current copula
+vectorized_threshold_used: bool
+causal_graph: dict                       # toposort + adjacency
+correlations: list                       # the realised correlation list
+outlier_injections: list | null          # serial mode only; vectorized leaves null
+treatment_cohorts: list                  # per-cohort treatment record, includes target_metric
+source_entity_mappings: list             # canonical <-> per-source mappings (multi_source mode)
+parent_child_relations: list             # parent/child fact metadata
+noise_config: NoiseConfigInfo | null     # null unless scale_with_trajectory=true or noise_family != gaussian
+seasonal_decomposition:                  # always emitted
+  seasonal_factors: list[float]
+  metric_seasonal_sensitivities: dict[str, float]
+  entity_seasonal_sensitivities: dict[str, float]
+regression_pairs_global: list            # one RegressionPair per declared correlation
+regression_pairs_by_archetype: dict      # same, restricted to entities of each archetype
+variance_partitions: list                # one VariancePartition per metric (by archetype)
+variance_partitions_by_segment: list     # one per (metric, archetype) (by segments within archetype)
+gp_kernel_fits: list                     # RBF GP fits per archetype + per-entity for overrides
+
+================================================================================
+VALIDATION CHECKS (validate_tables)
+================================================================================
+
+Eleven post-generation checks run in fixed order:
+1. correlation_psd               Configured correlation matrix is positive-definite (post-Higham).
+2. pk_uniqueness                 Single + composite PKs unique; SCD dims pivot to dim_row_id.
+3. fk_integrity                  Every non-null FK resolves to a parent PK.
+4. date_spine                    dim_date strictly monotonic, gap-free; fact date_keys in dim_date.
+5. causal_coherence              Lag alignment >= 0.5; threshold events fired only at valid (entity, period).
+6. null_policy                   Metric column nulls within 3-sigma of mcar_rate; non-metric columns 0 nulls.
+7. empty_event_table             Warns when an event table emits 0 rows.
+8. cross_dim_fk_cardinality      Warns when a multi-row parent dim's PK collapses to one value in a child.
+9. temporal_coherence            dtype:date columns within time_window (opt-out: allow_outside_window: true).
+10. scd_integrity                SCD expansion columns present; is_current count == entity count.
+11. bridge_integrity             Bridge FK resolution, composite uniqueness, per-entity association count in [min, max].
+
+================================================================================
+DETERMINISM CONTRACT
+================================================================================
+
+Same seed in, same output out. Always.
+
+- seed is the master; secrets-derived when None.
+- arrival_rng, treatment_rng (salted independently), faker, noise, outlier, MCAR,
+  and quality-injection draws all flow from the master seed.
+- Two generation modes (serial, vectorized) consume RNG in different orders;
+  output is statistically equivalent but not byte-identical between modes.
+- Builder defaults to generation_mode="auto" (vectorized when the largest
+  single-archetype entity group >= 50 entities; serial below that).
+- Engine-direct configs default to serial; the builder interpreter sets auto.
+
+================================================================================
+END
+================================================================================
