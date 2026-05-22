@@ -5,8 +5,8 @@
 
 | Version | Supported          |
 | :------ | :----------------- |
-| 0.6.x   | :white_check_mark: |
-| < 0.6.0 | :x:                |
+| 0.7.x   | :white_check_mark: |
+| < 0.7.0 | :x:                |
 
 You are encouraged to update to the latest version frequently to benefit
 from bug fixes and security patches.

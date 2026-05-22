@@ -1,5 +1,33 @@
 # Contributing to plotsim
 
+## Sign your work — Developer Certificate of Origin (DCO)
+
+All contributions to plotsim are accepted under the project's Apache-2.0
+license. By adding a `Signed-off-by` line to your commits, you certify the
+[Developer Certificate of Origin 1.1](https://developercertificate.org/) —
+in short, that you wrote the change yourself (or have the right to submit
+it) and that you are submitting it under the project license.
+
+Add the sign-off automatically by passing `-s` (or `--signoff`) to commit:
+
+```
+git commit -s -m "feat: your message"
+```
+
+This appends a trailing line to your commit message:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+The name and email must match your `git config user.name` and
+`git config user.email`. Pull requests whose commits are missing a valid
+`Signed-off-by` trailer cannot be merged.
+
+If you forgot to sign off, amend the most recent commit with
+`git commit --amend -s --no-edit`, or rewrite the branch with
+`git rebase --signoff main` before pushing.
+
 ## Dev setup
 
 ```
@@ -23,7 +51,7 @@ pytest -m "not integration"       # skip slow end-to-end tests
 
 The integration tests in `tests/test_integration.py` are tagged with
 `@pytest.mark.integration` so fast dev loops can skip them; they cover
-the bundled templates end to end (13 templates as of this writing —
+the bundled templates end to end (six templates as of this writing —
 run `plotsim list-templates` for the current list).
 
 ## Adding a new template
@@ -31,10 +59,11 @@ run `plotsim list-templates` for the current list).
 Plotsim ships templates in two surfaces — pick the one that matches
 your config shape:
 
-1. **Builder-shape templates** (`plotsim/configs/templates/<name>_template.{py,yaml}`)
-   are the recommended front door. Author the `.py` file as a
-   `create(**kwargs)` call and the `.yaml` file as the equivalent YAML;
-   both must round-trip to the same `PlotsimConfig` under the same seed.
+1. **Builder-shape templates** — paired `plotsim/configs/templates/<name>_template.py`
+   and `plotsim/configs/templates/<name>.yaml`. The recommended front
+   door. Author the `.py` file as a `create(**kwargs)` call and the
+   `.yaml` file as the equivalent YAML; both must round-trip to the
+   same `PlotsimConfig` under the same seed.
 2. **Engine-direct templates** (`plotsim/configs/sample_<name>.yaml`)
    are the escape hatch when you need full `PlotsimConfig` shape with
    every knob exposed.

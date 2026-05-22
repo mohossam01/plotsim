@@ -36,7 +36,7 @@ What plotsim actually produced (output, traceback, generated values).
 
 ## Environment
 
-- **plotsim version:** (e.g. `0.6.0` — `python -c "import plotsim; print(plotsim.__version__)"`)
+- **plotsim version:** (e.g. `0.7.0` — `python -c "import plotsim; print(plotsim.__version__)"`)
 - **Python version:** (e.g. `3.11.7` — `python --version`)
 - **OS:** (e.g. macOS 14.4, Windows 11, Ubuntu 22.04)
 - **Install source:** (PyPI / git / local editable)
