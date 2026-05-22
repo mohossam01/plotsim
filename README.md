@@ -1,8 +1,10 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/brand/readme-banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/brand/readme-banner-light.png">
     <img src="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/brand/readme-banner-light.png" alt="plotsim — datasets that tell a story" width="100%">
   </picture>
+</p>
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green)](LICENSE)
@@ -52,6 +54,7 @@ for name, df in tables.items():
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/trajectory-first-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/trajectory-first.png">
     <img src="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/trajectory-first.png" alt="One trajectory drives every metric — top panel shows a single sigmoid trajectory rising from 0 to 1; bottom panel shows engagement and mrr (positive polarity) rising with it, while support_tickets and churn_risk (negative polarity) fall as it rises." width="100%">
   </picture>
 </p>
@@ -157,61 +160,13 @@ metrics that tell a realistic story, not random noise.
 
 ## How it works
 
-```mermaid
-%%{init: {'theme':'neutral'}}%%
-flowchart LR
-    %% Three input paths
-    YAML["YAML config"]
-    PY["Python · create&#40;&#41;"]
-    CLI["CLI · plotsim run"]
-
-    %% Audit surface (read-only, post-generation)
-    INS(["debug · trace_metric_cell"])
-
-    %% All three converge on the builder
-    YAML --> BUILD
-    PY --> BUILD
-    CLI --> BUILD
-
-    BUILD["Builder · interpret<br/>UserInput → PlotsimConfig"]
-
-    %% Schema gate
-    BUILD --> SCHEMA
-    SCHEMA{{"Schema gate<br/>Pydantic + cell-budget"}}
-
-    %% Engine — trajectory hub
-    SCHEMA --> TRAJ
-    TRAJ(((Trajectory<br/>engine)))
-
-    %% Generation-mode decision (only on the fact-table path)
-    TRAJ -->|"position p"| MODE{"Mode<br/>serial / vectorized<br/>(auto: group ≥ 50)"}
-
-    %% Direct & transitive consumers
-    MODE --> METR["Metrics → Facts"]
-    TRAJ -->|"banding"| SCDB["Bands → SCD-2 dims"]
-    METR -->|"threshold on value"| EVTR["Triggers → Events"]
-
-    %% Architectural firewall — static / pool dims bypass trajectory
-    SCHEMA -.firewall.-> SDIMS["Static + pool dims"]
-
-    %% Quality injection (deliberate defects)
-    METR --> QLT
-    EVTR --> QLT
-    SCDB --> QLT
-    SDIMS --> QLT
-    QLT["Quality injection<br/>nulls · dupes · type-mismatch · late-arrival"]
-
-    %% Validation (integrity checks)
-    QLT --> VAL["Validators<br/>FK · PK · temporal · PSD"]
-
-    %% Outputs diverge
-    VAL --> CSV[("CSV / Parquet")]
-    VAL --> MAN[("manifest.json")]
-    VAL --> RPT[("validation report")]
-
-    %% Audit back-edge
-    MAN -.audit.-> INS
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-light.svg">
+    <img src="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-light.svg" alt="plotsim pipeline — YAML, Python, and CLI configs flow into a builder, then a pydantic + cell-budget schema gate, then the trajectory engine. The engine drives metrics (facts), trajectory bands (SCD-2 dims), and threshold events. Static and pool dims bypass the engine. All outputs pass through quality injection and validators on the way to CSV/Parquet, manifest.json, and validation reports. The manifest also feeds the debug.trace_metric_cell audit tool." width="100%">
+  </picture>
+</p>
 
 Every entity in the dataset follows a **behavioral trajectory** — a
 curve shape like growth, decline, seasonal, or spike-then-crash. At
