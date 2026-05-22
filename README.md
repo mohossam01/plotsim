@@ -1,6 +1,8 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/brand/readme-banner.png" alt="plotsim — datasets that tell a story" width="100%">
-</p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/brand/readme-banner-dark.png">
+    <img src="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/brand/readme-banner-light.png" alt="plotsim — datasets that tell a story" width="100%">
+  </picture>
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green)](LICENSE)
@@ -45,10 +47,13 @@ for name, df in tables.items():
 # fct_customer: 960 rows
 ```
 
-## Generate multi-table test data
+## Generate multi-table synthetic data
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/trajectory-first.png" alt="One trajectory drives every metric — top panel shows a single sigmoid trajectory rising from 0 to 1; bottom panel shows engagement and mrr (positive polarity) rising with it, while support_tickets and churn_risk (negative polarity) fall as it rises." width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/trajectory-first-dark.png">
+    <img src="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/trajectory-first.png" alt="One trajectory drives every metric — top panel shows a single sigmoid trajectory rising from 0 to 1; bottom panel shows engagement and mrr (positive polarity) rising with it, while support_tickets and churn_risk (negative polarity) fall as it rises." width="100%">
+  </picture>
 </p>
 
 Top panel: one trajectory for one customer, 24 months. Bottom panel: four metrics on the same x-axis. Engagement and MRR rise with the trajectory; support tickets and churn risk fall as it rises. Every value reads from that one curve.
@@ -124,7 +129,7 @@ Same config + same seed produces byte-identical output every time. CSV is the de
 
 **Educators and students** who need realistic datasets for SQL
 courses, data modeling workshops, analytics training, or portfolio
-projects — 13 bundled templates ready to go, same seed produces
+projects — six bundled templates ready to go, same seed produces
 the same data every time.
 
 **Data engineers** who need test fixtures that behave like production
@@ -153,6 +158,7 @@ metrics that tell a realistic story, not random noise.
 ## How it works
 
 ```mermaid
+%%{init: {'theme':'neutral'}}%%
 flowchart LR
     %% Three input paths
     YAML["YAML config"]
@@ -160,7 +166,7 @@ flowchart LR
     CLI["CLI · plotsim run"]
 
     %% Audit surface (read-only, post-generation)
-    INS(["inspect · trace_metric_cell"])
+    INS(["debug · trace_metric_cell"])
 
     %% All three converge on the builder
     YAML --> BUILD
@@ -205,18 +211,6 @@ flowchart LR
 
     %% Audit back-edge
     MAN -.audit.-> INS
-
-    classDef gate fill:#eef2ff,stroke:#1f2a44,stroke-width:2px,color:#1f2a44
-    classDef hub fill:#1f2a44,color:#fff,stroke:#1f2a44,stroke-width:3px
-    classDef store fill:#e6f4f1,stroke:#1f2a44,color:#1f2a44
-    classDef audit fill:#f4f0fa,stroke:#5a3da3,color:#1f2a44
-    classDef decision fill:#fff8d6,stroke:#1f2a44,color:#1f2a44
-
-    class SCHEMA gate
-    class TRAJ hub
-    class CSV,MAN,RPT store
-    class INS audit
-    class MODE decision
 ```
 
 Every entity in the dataset follows a **behavioral trajectory** — a
