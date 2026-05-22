@@ -161,11 +161,13 @@ metrics that tell a realistic story, not random noise.
 ## How it works
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-light.svg">
-    <img src="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-light.svg" alt="plotsim pipeline — YAML, Python, and CLI configs flow into a builder, then a pydantic + cell-budget schema gate, then the trajectory engine. The engine drives metrics (facts), trajectory bands (SCD-2 dims), and threshold events. Static and pool dims bypass the engine. All outputs pass through quality injection and validators on the way to CSV/Parquet, manifest.json, and validation reports. The manifest also feeds the debug.trace_metric_cell audit tool." width="100%">
-  </picture>
+  <a href="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-light.svg">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-light.svg">
+      <img src="https://raw.githubusercontent.com/mohossam01/plotsim/main/docs/site/assets/pipeline-light.svg" alt="plotsim pipeline — YAML, Python, and CLI configs flow into a builder, then a pydantic + cell-budget schema gate, then the trajectory engine. The engine drives metrics (facts), trajectory bands (SCD-2 dims), and threshold events. Static and pool dims bypass the engine. All outputs pass through quality injection and validators on the way to CSV/Parquet, manifest.json, and validation reports. The manifest also feeds the debug.trace_metric_cell audit tool." width="100%">
+    </picture>
+  </a>
 </p>
 
 Every entity in the dataset follows a **behavioral trajectory** — a
