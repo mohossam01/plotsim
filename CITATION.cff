@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use plotsim in academic or published work, please cite it as below."
+type: software
+title: plotsim
+abstract: >-
+  Generate multi-table relational datasets with behavioral trajectories,
+  correlations, and causal lags. Config-driven, deterministic, no real
+  data required.
+authors:
+  - family-names: Hossam
+    given-names: Mohamed
+    alias: mohossam01
+repository-code: "https://github.com/mohossam01/plotsim"
+url: "https://mohossam01.github.io/plotsim/"
+license: Apache-2.0
+keywords:
+  - synthetic-data
+  - simulation
+  - python
+  - trajectory
+  - data-generation
+  - relational-data
+  - behavioral-data
+  - archetype
+version: "0.7.0"
+date-released: "2026-05-22"
