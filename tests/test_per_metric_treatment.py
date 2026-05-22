@@ -1,6 +1,6 @@
-"""0.6-M24: per-metric treatment effects.
+"""Per-metric treatment effects.
 
-Extends the M8c treatment surface so a configured
+The treatment surface lets a configured
 ``treatment_lift_log_odds`` can target a single named metric instead of
 applying trajectory-wide. The per-metric gate lives in
 ``generate_metrics_for_period``: when ``treatment_target_metric`` is set,
@@ -11,8 +11,8 @@ control-arm draw.
 Locks in:
 
 * Default behaviour (``treatment_target_metric=None``) preserves
-  pre-M24 output byte-for-byte. Every metric sees the lift, the same
-  trajectory-wide behaviour M8c shipped.
+  the trajectory-wide output byte-for-byte. Every metric sees the lift, the same
+  trajectory-wide behaviour the treatment surface provides by default.
 * Per-metric targeting: with ``target_metric="m1"`` and a positive
   lift, only ``m1``'s realized values shift in the treatment cohort;
   ``m2`` stays at the control distribution. Under
@@ -27,9 +27,9 @@ Locks in:
   so the lift on ``m1`` does not propagate.
 * Validator rejects ``target_metric`` values that do not match any
   declared metric name — same silent-dead-weight failure mode that
-  M8c's ``treatment_start_period >= n_periods`` gate closes.
+  the ``treatment_start_period >= n_periods`` gate closes.
 * Manifest emits ``target_metric`` per entity AND per cohort. Schema
-  bumped 1.8 → 1.9 (additive; defaults to ``None``, so pre-M24 readers
+  bumped 1.8 → 1.9 (additive; defaults to ``None``, so 1.8 readers
   parse 1.9 manifests cleanly except for the new field).
 * Builder ``TreatmentConfig.target_metric`` propagates to every
   expanded entity in the segment (treatment AND control arms — the
@@ -45,7 +45,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from plotsim import create, generate_tables_with_state
+from plotsim import create
+from plotsim.tables import generate_tables_with_state
 from plotsim.builder.input import TreatmentConfig
 from plotsim.config import (
     Archetype,
@@ -179,9 +180,9 @@ def _split_cohort_means(
 
 
 def test_entity_default_target_metric_is_none():
-    """Sanity: the new field is opt-in. An ``Entity`` constructed
+    """Sanity: the field is opt-in. An ``Entity`` constructed
     without ``treatment_target_metric`` carries ``None`` — the no-op
-    default that drops the entity into the pre-M24 trajectory-wide
+    default that drops the entity into the trajectory-wide
     lane.
     """
     e = Entity(name="x", archetype="flat", size=1)
@@ -189,7 +190,7 @@ def test_entity_default_target_metric_is_none():
 
 
 def test_target_metric_none_lifts_every_metric():
-    """The pre-M24 contract: with ``treatment_target_metric=None`` and
+    """The default-target contract: with ``treatment_target_metric=None`` and
     a positive lift, every metric in the treatment cohort shifts
     upward. This pins the no-op-default behaviour at the table level —
     if the gate ever started defaulting to ``"first_metric"`` or
@@ -230,7 +231,7 @@ def test_target_metric_none_lifts_every_metric():
 
 
 def test_target_metric_shifts_only_named_metric():
-    """AC #1: with ``treatment_target_metric="m1"`` and a positive lift,
+    """With ``treatment_target_metric="m1"`` and a positive lift,
     the treatment cohort's ``m1`` mean shifts UP versus control; its
     ``m2`` mean stays within statistical noise of control (no
     propagation). 30+30 sample with no correlations and no noise so
@@ -264,7 +265,7 @@ def test_target_metric_shifts_only_named_metric():
     assert (
         m1_trt - m1_ctrl > 0.05
     ), f"target_metric='m1' failed to lift m1: ctrl={m1_ctrl}, trt={m1_trt}"
-    # AC #1 envelope: non-targeted metric must stay within 5% of
+    # Envelope: non-targeted metric must stay within 5% of
     # control mean. Picked over a t-test to keep the assertion
     # threshold concrete and seed-independent.
     rel_delta = abs(m2_trt - m2_ctrl) / max(m2_ctrl, 1e-9)
@@ -284,7 +285,7 @@ def test_target_metric_named_byte_identical_non_targeted_under_no_correlations()
     loc/scale), so if the gate correctly zeros the shift on ``m2``,
     its series is bit-equal across runs.
 
-    If the gate ever leaked the shift to ``m2`` — even by a single
+    Regression guard: if the gate ever leaked the shift to ``m2`` — even by a single
     logit unit — this test fails immediately.
     """
     e_trt = Entity(
@@ -347,7 +348,7 @@ def test_target_metric_named_lifts_targeted_under_no_correlations():
 
 
 def test_target_metric_no_leakage_through_correlated_pair():
-    """Dispatch Decision 3: with a strong baseline correlation
+    """With a strong baseline correlation
     ``m1 ↔ m2`` and ``target_metric="m1"``, does the copula propagate
     the m1 lift to m2 at the population mean? The copula at
     ``apply_correlations`` operates on residuals around each metric's
@@ -407,7 +408,7 @@ def test_target_metric_no_leakage_through_correlated_pair():
 
 
 def test_validator_rejects_unknown_target_metric():
-    """AC #3: a config naming a metric that doesn't exist must raise at
+    """A config naming a metric that doesn't exist must raise at
     load time. Catches typos and stale references that would otherwise
     silently fall through the per-metric gate (no metric matches → the
     lift is never applied) and produce a dataset where the treatment
@@ -446,8 +447,8 @@ def test_validator_accepts_known_target_metric():
 def test_validator_skips_when_no_treatment_fields():
     """The no-op-default skip predicate must include
     ``treatment_target_metric`` — an entity with EVERY treatment field
-    unset (including the M24 addition) must still bypass the gate so
-    pre-M24 configs remain validator-invisible.
+    unset (including the per-metric targeting field) must still bypass the gate so
+    legacy configs without per-metric targeting remain validator-invisible.
     """
     entity = Entity(name="t", archetype="flat", size=1)
     cfg = _two_metric_engine_config([entity])
@@ -459,8 +460,8 @@ def test_validator_skips_when_no_treatment_fields():
 
 
 def test_manifest_records_target_metric_per_entity():
-    """AC #4: the per-entity manifest record carries ``target_metric``.
-    Configs that don't use the M24 surface continue to emit
+    """The per-entity manifest record carries ``target_metric``.
+    Configs that don't use per-metric targeting continue to emit
     ``target_metric=None`` so 1.8 readers parse cleanly.
     """
     entities = [
@@ -486,7 +487,7 @@ def test_manifest_records_target_metric_per_entity():
 
 
 def test_manifest_records_target_metric_per_cohort():
-    """AC #4: the per-cohort manifest record carries ``target_metric``.
+    """The per-cohort manifest record carries ``target_metric``.
     Homogeneous cohort (every entity in the cohort shares the same
     target metric, which is the canonical segment-driven shape) reports
     that value directly.
@@ -514,8 +515,8 @@ def test_manifest_records_target_metric_per_cohort():
 
 
 def test_manifest_schema_version_bumped_for_m24():
-    """Schema version pin: M24's additive field bumps the manifest
-    schema. Pre-M24 readers see a 1.9 manifest's new ``target_metric``
+    """Schema version pin: the per-metric-targeting additive field bumps the manifest
+    schema. Legacy 1.8 readers see a 1.9 manifest's new ``target_metric``
     field default to ``None`` so they parse cleanly — but the schema
     string itself must advance to signal that the new field exists.
     Subsequent additive sections continue to advance the pin
@@ -568,7 +569,7 @@ def test_builder_treatment_config_target_metric_propagates_to_entities():
 
 def test_builder_treatment_config_target_metric_defaults_to_none():
     """A ``TreatmentConfig`` constructed without ``target_metric`` (the
-    pre-M24 shape) leaves every expanded entity with
+    legacy shape) leaves every expanded entity with
     ``treatment_target_metric=None`` — preserves the trajectory-wide
     behaviour every existing builder-using template depends on.
     """

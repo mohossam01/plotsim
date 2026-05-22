@@ -1,456 +1,426 @@
-# ML training data & evaluation
+# Data science
 
-> plotsim for ML training data, feature-engineering practice, and
-> evaluation under known-truth conditions. Trajectory positions and
-> archetype labels are exposed as ground truth via the manifest.
+Recipes for ML training data, feature engineering, evaluation, and
+causal-inference exercises. Every recipe ships with a ground-truth
+answer in the manifest. For mental-model context, see [How plotsim
+works](../user-guide/how-it-works.md).
 
----
+## Flat per-entity feature table
 
-## Why plotsim for ML work
+Set `entity_features: true` and the engine writes
+`_entity_features.<ext>` — one row per entity with per-metric
+aggregates (`_mean`, `_std`, `_slope`, `_first`, `_last`,
+`_peak_period`) plus `archetype` and `final_trajectory_position`
+ground-truth labels.
 
-Most synthetic data tools generate columns that don't tell a story —
-revenue, engagement, and churn move independently, and any model
-trained on them learns noise. Real data has *coherence*: the same
-underlying behavioral state shapes every metric on the row.
-
-plotsim builds that coherence in. Every metric value at every
-`(entity, period)` cell is derived from the same trajectory position.
-The trajectory itself is exposed as ground truth — so you can train a
-classifier on the noisy fact tables and *score it against the answer
-key*.
-
-The companion notebooks are
-[**ds_use_cases.ipynb**](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/ds_use_cases.ipynb)
-(end-to-end ML workflows) and
-[**ml_readiness.ipynb**](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/ml_readiness.ipynb)
-(features, holdout, sklearn).
-
----
-
-## Quick start — two paths to the same dataset
-
-The bundled `saas` template is the fastest way to get a coherent,
-multi-metric dataset with archetype ground truth.
-
-=== "CLI + YAML"
-
-    ```bash
-    plotsim template saas -o saas_fixture.yaml
-    plotsim run saas_fixture.yaml -o ./data
-    ```
-
-=== "Python API"
+=== "Python"
 
     ```python
-    from plotsim import create_from_yaml, generate_tables, write_tables
+    from plotsim import create, generate_tables, write_tables
 
-    cfg = create_from_yaml("saas_fixture.yaml")
-    tables = generate_tables(cfg)
-    write_tables(tables, cfg, output_dir="./data")
+    config = create(
+        about="Churn prediction features",
+        unit="customer",
+        window=("2024-01", "2024-12", "monthly"),
+        entity_features=True,
+        metrics=[
+            {"name": "engagement", "type": "score", "polarity": "positive"},
+            {"name": "churn_risk", "type": "score", "polarity": "negative"},
+        ],
+        segments=[
+            {"name": "active",   "count": 100, "archetype": "growth"},
+            {"name": "churning", "count": 80,  "archetype": "decline"},
+        ],
+    )
+    write_tables(generate_tables(config), config, output_dir="./data")
     ```
-
-The [`saas_template.py`](https://github.com/mohossam01/plotsim/blob/main/plotsim/configs/templates/saas_template.py)
-companion (paired with `saas.yaml` in the same directory) shows the
-same SaaS template authored as a `create(**kwargs)` call — every YAML
-field maps 1-1 to a Python keyword.
-
----
-
-## Training-ready feature table
-
-Set `entity_features: true` and a flat one-row-per-entity DataFrame
-is written alongside the fact tables. Six aggregate columns per
-metric, plus archetype + final-trajectory ground truth.
 
 === "YAML"
 
     ```yaml
+    about: Churn prediction features
+    unit: customer
+    window: { start: "2024-01", end: "2024-12", every: monthly }
     entity_features: true
-    ```
 
-=== "Python"
-
-    ```python
-    cfg = create(
-        # ... about / unit / window / metrics / segments ...
-        entity_features=True,                # or {"metrics": [...], "include_labels": False}
-    )
-    ```
-
-```python
-import pandas as pd
-features = pd.read_csv("data/_entity_features.csv")
-# Columns: <metric>_mean, <metric>_std, <metric>_slope,
-#          <metric>_first, <metric>_last, <metric>_peak_period,
-#          archetype, final_trajectory_position
-
-X = features.drop(columns=["archetype", "final_trajectory_position", "company_id"])
-y = features["archetype"]
-```
-
-The detailed shape (`metrics:` filter, `include_labels: false` for
-unsupervised pipelines) is documented in
-[`config-reference.md` §entity_features](../config-reference.md#entity_features).
-
----
-
-## Temporal train/holdout split
-
-Reserve trailing periods for evaluation. Every per-entity-per-period
-fact table writes `<fact>_train.<ext>` and `<fact>_holdout.<ext>`
-companions. Aggregations on `entity_features` restrict to the
-training window automatically — no leakage.
-
-=== "YAML"
-
-    ```yaml
-    holdout:
-      target: mrr
-      periods: 3
-      min_training_periods: 9
-    ```
-
-=== "Python"
-
-    ```python
-    cfg = create(
-        # ...
-        holdout={"target": "mrr", "periods": 3, "min_training_periods": 9},
-    )
-    ```
-
-The target metric's six aggregate columns are dropped from
-`_entity_features.csv` to prevent label leakage. Cutoff period
-index lands on `manifest.holdout.cutoff_period_index` for
-downstream code that needs the boundary.
-
----
-
-## Lagged features via `follows` / `delay`
-
-Cross-metric causal lag is part of the metric declaration — no
-separate post-processing step. `support_tickets` trails
-`engagement` by 2 periods:
-
-=== "YAML"
-
-    ```yaml
     metrics:
       - { name: engagement, type: score, polarity: positive }
-      - name: support_tickets
-        type: count
-        polarity: negative
-        follows: engagement
-        delay: 2
+      - { name: churn_risk, type: score, polarity: negative }
+
+    segments:
+      - { name: active,   count: 100, archetype: growth }
+      - { name: churning, count: 80,  archetype: decline }
     ```
+
+**On disk:** `_entity_features.csv` with columns
+`entity_id`, `engagement_mean`, `engagement_std`, `engagement_slope`,
+..., `archetype`, `final_trajectory_position`.
+
+**Learn more:** [Running experiments → Entity features](../user-guide/running-experiments.md#entity-features).
+
+## Narrow the feature set or strip labels
+
+Use the dict form to pick specific metrics or remove the ground-truth
+columns:
 
 === "Python"
 
     ```python
-    metrics = [
-        {"name": "engagement", "type": "score", "polarity": "positive"},
-        {"name": "support_tickets", "type": "count", "polarity": "negative",
-         "follows": "engagement", "delay": 2},
-    ]
+    entity_features={
+        "metrics":        ["engagement"],
+        "include_labels": False,
+    }
     ```
-
-A `follows` graph cannot loop back on itself — the engine validates
-the chain at config load. See
-[Causal lag](../user-guide/metrics-and-connections.md#causal-lag-follows-delay).
-
----
-
-## Custom correlation magnitudes
-
-Calibrate a coefficient to whatever your domain measurement
-suggests rather than picking from the nine-word vocabulary. Three
-shorthand forms:
 
 === "YAML"
 
     ```yaml
-    connections:
-      - "engagement 0.42 retention"          # 3-token string with numeric middle
-      - ["mrr", -0.31, "support_tickets"]    # tuple
-      - {metric_a: nps, coefficient: 0.18, metric_b: feature_adoption}
+    entity_features:
+      metrics: [engagement]
+      include_labels: false
     ```
+
+## Train / holdout split
+
+The engine slices every `per_entity_per_period` fact at
+`cutoff = n_periods - holdout_periods` and emits `<fct>_train` and
+`<fct>_holdout` file pairs alongside the unsplit fact.
 
 === "Python"
 
     ```python
-    connections=[
-        ("engagement", 0.42, "retention"),
-        ("mrr", -0.31, "support_tickets"),
-        {"metric_a": "nps", "coefficient": 0.18, "metric_b": "feature_adoption"},
-    ]
-    ```
-
-Useful when a real dataset gave you a measured correlation (`r=0.42`)
-that doesn't match any of `mirrors`/`driven_by`/etc. Coefficients are
-clamped to `[-1, 1]`; the engine projects non-PSD matrices to the
-nearest valid one and records the adjustment in the manifest.
-
----
-
-## Time-to-event metrics — Weibull
-
-For survival-style metrics (session duration, days-to-renewal,
-contract length, p99 latency), pin the Weibull distribution
-explicitly on the metric. The shape parameter controls the tail;
-trajectory still scales the realised value, so a `growth`
-archetype with `weibull` produces *lengthening* sessions over
-time, not just larger ones.
-
-=== "Python (builder)"
-
-    ```python
-    create(metrics=[{
-        "name": "session_duration_days",
-        "type": "amount",
-        "polarity": "positive",
-        "range": [1, 365],
-        "distribution": "weibull",
-        "distribution_params": {"shape": 1.5},  # >1 → lengthening tail; <1 → aging out
-    }])
-    ```
-
-=== "YAML (engine-direct)"
-
-    ```yaml
-    # load with plotsim.load_config when you're past the builder surface
-    metrics:
-      - name: session_duration_days
-        label: Session duration (days)
-        distribution: weibull
-        params: { shape: 1.5 }
-        polarity: positive
-        value_range: { min: 1.0, max: 365.0 }
-    ```
-
-All six builder distribution families (`lognorm`, `gamma`,
-`weibull`, `beta`, `normal`, `poisson`) are pinnable the same way
-via `MetricInput.distribution` + `distribution_params`. The
-`tests/configs/latency_skew.yaml` worked example exercises all six
-on a single config. Full mechanics:
-[`metrics-and-connections.md` §pinning the distribution explicitly](../user-guide/metrics-and-connections.md#pinning-the-distribution-explicitly).
-
----
-
-## SCD Type 2 dimensions for time-aware joins
-
-Slowly-changing dimensions are first-class — declare a `scd`
-column on a per-entity dim and the engine emits one row per band
-crossing. Each fact row joins to the *active version* via an
-auto-appended `dim_row_id` column.
-
-=== "YAML"
-
-    ```yaml
-    dimensions:
-      - name: dim_company
-        per: unit
-        columns:
-          - { name: company_id, type: id }
-          - name: plan_tier
-            type: scd
-            tracks: mrr
-            tiers: [starter, growth, enterprise]
-            at: [0.4, 0.7]
-    ```
-
-=== "Python"
-
-    ```python
-    dimensions = [{
-        "name": "dim_company", "per": "unit", "columns": [
-            {"name": "company_id", "type": "id"},
-            {"name": "plan_tier", "type": "scd",
-             "tracks": "mrr", "tiers": ["starter", "growth", "enterprise"],
-             "at": [0.4, 0.7]},
-        ],
-    }]
-    ```
-
-`manifest.scd_events` records every transition with old/new label,
-old/new `dim_row_id`, trigger period, and trigger position —
-perfect ground truth for tenure-aware feature engineering. See
-[Schema guide §SCD2](../user-guide/schema-guide.md#scd-type-2-columns).
-
----
-
-## Bridge tables for relationship features
-
-Many-to-many associations between two dimensions land as a bridge
-table. `manifest.bridge_associations` records every
-`(left_entity, right_entities)` tuple — the answer key for
-relationship-graph features.
-
-=== "YAML"
-
-    ```yaml
-    bridges:
-      - name: customer_subscription
-        left: dim_company
-        right: dim_plan
-        cardinality: [1, 3]
-        driver: mrr
-        columns:
-          - { name: weight, type: metric.mrr }
-    ```
-
-=== "Python"
-
-    ```python
-    bridges = [{
-        "name": "customer_subscription",
-        "left": "dim_company", "right": "dim_plan",
-        "cardinality": [1, 3], "driver": "mrr",
-        "columns": [{"name": "weight", "type": "metric.mrr"}],
-    }]
-    ```
-
-`driver: mrr` biases sampling toward the entity's trajectory
-position — high-MRR companies hold more subscriptions. See
-[`bridges_and_advanced.ipynb`](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/bridges_and_advanced.ipynb).
-
----
-
-## Seasonality + per-metric sensitivity
-
-Calendar-month effects layer on top of the trajectory. Each metric
-declares its own `seasonal_sensitivity` — `0.0` immune, `1.0`
-default, `-0.5` halve and invert.
-
-=== "YAML"
-
-    ```yaml
-    seasonality:
-      - { months: [11, 12], strength: 0.30 }    # Q4 lift
-      - { months: [6, 7, 8], strength: -0.10 }  # summer dip
-
-    metrics:
-      - { name: mrr,            type: amount, polarity: positive,
-          range: [10, 5000], seasonal_sensitivity: 1.0 }
-      - { name: support_tickets, type: count,  polarity: negative,
-          seasonal_sensitivity: 0.0 }            # immune
-    ```
-
-=== "Python"
-
-    ```python
-    cfg = create(
-        # ...
-        seasonality=[
-            {"months": [11, 12], "strength": 0.30},
-            {"months": [6, 7, 8], "strength": -0.10},
-        ],
+    config = create(
+        about="Credit risk training",
+        unit="customer",
+        window=("2024-01", "2024-12", "monthly"),
+        holdout={"target": "default_risk", "periods": 3},
         metrics=[
-            {"name": "mrr", "type": "amount", "polarity": "positive",
-             "range": [10, 5000], "seasonal_sensitivity": 1.0},
-            {"name": "support_tickets", "type": "count", "polarity": "negative",
-             "seasonal_sensitivity": 0.0},
+            {"name": "credit_score", "type": "amount", "polarity": "positive", "range": [300, 850]},
+            {"name": "default_risk", "type": "score",  "polarity": "negative"},
         ],
+        segments=[{"name": "applicants", "count": 500, "archetype": "growth"}],
     )
     ```
 
-Per-segment sensitivity is also available — `seasonal_sensitivity:
-1.5` on a B2C cohort, `0.0` on a B2B cohort. See
-[Seasonality](../user-guide/seasonality.md) for the full
-multiplication formula.
+=== "YAML"
 
----
+    ```yaml
+    about: Credit risk training
+    unit: customer
+    window: { start: "2024-01", end: "2024-12", every: monthly }
 
-## Reading ground truth from the manifest
+    holdout:
+      target:  default_risk
+      periods: 3
 
-The manifest is the ML answer key — every entity's archetype,
-every event firing, every band transition, every adjustment the
-engine made (Higham PSD projection, correlation compensation,
-copula bypass fallback).
+    metrics:
+      - { name: credit_score, type: amount, polarity: positive, range: [300, 850] }
+      - { name: default_risk, type: score,  polarity: negative }
 
-```python
-import json
-from pathlib import Path
+    segments:
+      - { name: applicants, count: 500, archetype: growth }
+    ```
 
-mf = json.loads(Path("./data/manifest.json").read_text(encoding="utf-8"))
+**On disk:** `fct_<name>.csv`, `fct_<name>_train.csv`,
+`fct_<name>_holdout.csv` per per-entity-per-period fact.
+`manifest.json` records the cutoff period in the `holdout` section.
 
-# Entity → archetype label
-labels = {a["entity"]: a["archetype"] for a in mf["archetype_assignments"]}
+**Learn more:** [Running experiments → Holdout split](../user-guide/running-experiments.md#holdout-split).
 
-# Trajectory position at every period for sampled entities
-positions = {
-    (s["entity"], s["period_index"]): s["position"]
-    for s in mf["trajectory_samples"]
-}
-```
+## A/B treatment with a known lift
 
-Train a classifier on the fact-table aggregates, predict on the
-holdout entities, compare against `labels` for accuracy / F1 /
-confusion matrix. plotsim is the only synthetic data tool that
-gives you that answer key for free.
-
-See [Manifest reference](../manifest-reference.md) for every
+Carve a segment into a treatment arm with a known `lift_log_odds` and
+score your inference against the manifest's `treatment_cohorts`
 section.
 
----
+=== "Python"
 
-## Trace one weird cell — `trace_metric_cell`
+    ```python
+    segments=[
+        {
+            "name":      "campaign_recipients",
+            "count":     200,
+            "archetype": "flat",
+            "treatment": {
+                "fraction":      0.5,
+                "lift_log_odds": 0.45,
+                "start_period":  3,
+            },
+        },
+    ]
+    ```
 
-When a particular `(entity, period, metric)` value looks
-surprising, `trace_metric_cell` reconstructs every step of the
-pipeline that produced it: trajectory position → distribution
-center → correlated draw → noise → clamp.
+=== "YAML"
 
-```python
-from plotsim.inspect import trace_metric_cell
+    ```yaml
+    segments:
+      - name: campaign_recipients
+        count: 200
+        archetype: flat
+        treatment:
+          fraction:      0.5
+          lift_log_odds: 0.45
+          start_period:  3
+    ```
 
-result = trace_metric_cell(
-    cfg, seed=cfg.seed,
-    entity_name="promising_client_0001",
-    period_index=8,
-    metric_name="mrr",
-)
-print(result.trajectory_position, result.distribution_center,
-      result.correlated_draw, result.noised_value, result.realized_cell)
-```
+**On disk:** each entity carries a `treatment_group` label;
+`manifest.treatment_cohorts` records every per-entity assignment plus
+per-cohort summaries. The pre-treatment window (periods
+`< start_period`) has identical trajectory positions across arms — the
+AC for "pre-treatment baseline is identical."
 
-Useful for debugging unexpected outliers or validating that a
-custom archetype curve actually produced the shape you intended.
-See [`trace_metric_cell`](../api-reference.md#trace_metric_cell).
+**Learn more:** [Running experiments → Treatment / control](../user-guide/running-experiments.md#treatment-control).
 
----
+## Per-metric ATE recovery exercise
 
-## A complete ML-ready config
+Add `target_metric` to narrow the lift to a single named metric.
+Every other metric on the treatment-arm entity is byte-identical to
+its control-arm draw. The recovery exercise: can your inference
+correctly identify which metric was actually treated?
 
-The bundled `saas` template — extended with `entity_features`,
-`holdout`, and `quality: []` (entity_features and holdout both
-require quality empty) — is ML-ready out of the box:
+=== "Python"
 
-```bash
-plotsim template saas -o saas_ml.yaml
-# Edit saas_ml.yaml: append entity_features: true and a holdout block
-plotsim run saas_ml.yaml -o ./data --validate
-```
+    ```python
+    segments=[
+        {
+            "name":      "email_test",
+            "count":     200,
+            "archetype": "flat",
+            "treatment": {
+                "fraction":      0.5,
+                "lift_log_odds": 0.45,
+                "start_period":  3,
+                "target_metric": "open_rate",
+            },
+        },
+    ]
+    ```
 
-Then load `_entity_features.csv` for tabular ML, the per-fact
-`_train` / `_holdout` files for time-series ML, and
-`manifest.json` for ground truth. ml_readiness.ipynb walks this
-recipe end-to-end against a sklearn classifier and a per-account
-linear-regression forecast.
+=== "YAML"
 
----
+    ```yaml
+    segments:
+      - name: email_test
+        count: 200
+        archetype: flat
+        treatment:
+          fraction:      0.5
+          lift_log_odds: 0.45
+          start_period:  3
+          target_metric: open_rate
+    ```
 
-## See also
+**Caveat:** when the targeted metric is correlated with another, some
+lift propagates through the Cholesky copula. The residual is bounded
+but non-zero — expected, not a bug.
 
-- [ml_readiness.ipynb](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/ml_readiness.ipynb) —
-  end-to-end ML pipeline with plotsim fixtures
-- [designing_archetypes.ipynb](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/designing_archetypes.ipynb) —
-  the archetype DSL in depth
-- [seasonality_and_correlations.ipynb](https://github.com/mohossam01/plotsim/blob/main/docs/site/tutorial-notebooks/seasonality_and_correlations.ipynb) —
-  full seasonality + connection-grammar walk-through
-- [Manifest reference](../manifest-reference.md) — every ground-truth field
-- [Config field reference §holdout / §entity_features](../config-reference.md#holdout) —
-  the ML-aware config blocks
-- [Engine-direct fields](../config-reference.md#engine-direct-fields) —
-  weibull distribution, `cross_dim_fks`, `inflection_month`
-- [API reference §build_entity_features / §trace_metric_cell](../api-reference.md) —
-  programmatic access to features and per-cell pipeline traces
+**Learn more:** [Running experiments → Per-metric treatment](../user-guide/running-experiments.md#per-metric-treatment).
+
+## Cohort-evolution exercises (arrival shapes)
+
+A `step` arrival models cohort cuts; `linear` arrivals model organic
+back-loading; `explicit` arrivals let you pin per-entity start periods
+for golden fixtures.
+
+=== "Python"
+
+    ```python
+    segments=[
+        {
+            "name": "cohorts",
+            "count": 100,
+            "archetype": "flat",
+            "arrival": {
+                "kind":   "step",
+                "blocks": [
+                    {"period": 0,  "fraction": 0.5},
+                    {"period": 6,  "fraction": 0.3},
+                    {"period": 12, "fraction": 0.2},
+                ],
+            },
+        },
+    ]
+    ```
+
+=== "YAML"
+
+    ```yaml
+    segments:
+      - name: cohorts
+        count: 100
+        archetype: flat
+        arrival:
+          kind: step
+          blocks:
+            - { period: 0,  fraction: 0.5 }
+            - { period: 6,  fraction: 0.3 }
+            - { period: 12, fraction: 0.2 }
+    ```
+
+**On disk:** cells before each entity's `start_period` have NaN
+trajectory positions; fact rows for those cells are stripped. The
+fact table contains only the periods each entity was actually active.
+
+**Learn more:** [Running experiments → Arrival distributions](../user-guide/running-experiments.md#arrival-distributions).
+
+## Heavy-tailed noise for robust-modeling teaching
+
+Switch the additive noise family to `student_t` to give models a
+heavy-tailed distribution to handle:
+
+=== "Python"
+
+    ```python
+    noise={
+        "gaussian_sigma":     0.05,
+        "outlier_rate":       0.01,
+        "mcar_rate":          0.0,
+        "noise_family":       "student_t",
+        "degrees_of_freedom": 4.0,
+    }
+    ```
+
+=== "YAML"
+
+    ```yaml
+    noise:
+      gaussian_sigma:     0.05
+      outlier_rate:       0.01
+      mcar_rate:          0.0
+      noise_family:       student_t
+      degrees_of_freedom: 4.0
+    ```
+
+`student_t` requires `degrees_of_freedom ≥ 1.0`. `laplace` is the
+other heavy-tailed option (no degrees parameter).
+
+**Learn more:** [Adding realism → Heavy-tailed families](../user-guide/adding-realism.md#heavy-tailed-families).
+
+## Heteroscedastic noise
+
+Larger trajectory positions get larger absolute gaussian noise —
+realistic when "big accounts vary more":
+
+=== "Python"
+
+    ```python
+    noise={
+        "gaussian_sigma":         0.04,
+        "outlier_rate":           0.005,
+        "mcar_rate":              0.0,
+        "scale_with_trajectory":  True,
+    }
+    ```
+
+=== "YAML"
+
+    ```yaml
+    noise:
+      gaussian_sigma:        0.04
+      outlier_rate:          0.005
+      mcar_rate:             0.0
+      scale_with_trajectory: true
+    ```
+
+**Learn more:** [Adding realism → Heteroscedastic noise](../user-guide/adding-realism.md#heteroscedastic-noise).
+
+## Recover declared correlations from the data
+
+Every declared correlation pair gets an OLS regression record in the
+manifest under `regression_pairs_global` (and a per-archetype variant
+under `regression_pairs_by_archetype`). β + intercept in both
+directions, plus `r_squared` and per-direction residual variances.
+
+The test loop:
+
+1. Run the dataset.
+2. Read `manifest.json` → `regression_pairs_global`.
+3. Compute pair-wise OLS β on your output tables.
+4. Assert they match within tolerance.
+
+**Learn more:** [Reference: Manifest schema → regression_pairs](../manifest-reference.md).
+
+## Decompose variance against archetype + segment
+
+`variance_partitions` and `variance_partitions_by_segment` carry a
+three-level nested-ANOVA decomposition per metric: between-archetype,
+within-entity, and residual time-series variance.
+
+For each metric:
+- `ss_between` — variance attributable to archetype (or, in the
+  by-segment variant, segments within an archetype).
+- `ss_within_entity` — entity-to-entity dispersion within the same
+  group.
+- `ss_residual` — within-entity time-series variance.
+- `fraction_*` fields normalize to `ss_total`.
+
+Use these as the answer key when teaching variance decomposition or
+multi-level modeling.
+
+**Learn more:** [Reference: Manifest schema → variance_partitions](../manifest-reference.md).
+
+## Per-archetype GP kernel fits
+
+`gp_kernel_fits` carries an RBF Gaussian-process fit per archetype
+(plus per-entity fits for entities with `overrides`). Hyperparameters
+in their natural scale: `length_scale` (in units of period indices),
+`signal_variance`, `noise_variance`.
+
+The optimizer (L-BFGS-B in log-hyperparameter space) gracefully
+returns `converged=False` for flat trajectories (variance below
+`1e-12`), trajectories with fewer than three finite training points,
+or Cholesky failures — failed fits never abort the manifest build.
+
+**Learn more:** [Reference: Manifest schema → gp_kernel_fits](../manifest-reference.md).
+
+## Seasonal decomposition
+
+`seasonal_decomposition` (always emitted) records the deterministic
+seasonal layer applied at metric generation:
+
+- `seasonal_factors[period]` — global per-period strength array.
+- `metric_seasonal_sensitivities[metric]` — per-metric multiplier.
+- `entity_seasonal_sensitivities[entity]` — per-entity multiplier.
+
+Effective seasonal lift at cell `(entity, period, metric)` =
+`seasonal_factors[period] * metric_sens[metric] * entity_sens[entity]`
+— exactly as the engine applied it.
+
+**Learn more:** [Reference: Manifest schema → seasonal_decomposition](../manifest-reference.md).
+
+## Train a baseline with the manifest as the answer key
+
+End-to-end loop:
+
+=== "Python"
+
+    ```python
+    import json
+    import pandas as pd
+    from pathlib import Path
+    from plotsim import load_template, generate_tables, write_tables
+
+    config = load_template("saas")
+    tables = generate_tables(config)
+    write_tables(tables, config, output_dir="./data")
+
+    # Train a baseline on the entity-features table
+    # (saas template doesn't set entity_features by default —
+    # extend the template before this step if you need it)
+
+    # Read the manifest for ground truth
+    manifest = json.loads(Path("./data/manifest.json").read_text())
+    archetypes = {a["entity_id"]: a["archetype"] for a in manifest["archetype_assignments"]}
+
+    # Score your model against archetypes
+    preds = pd.read_csv("./data/_entity_features.csv")
+    preds["true_archetype"] = preds["entity_id"].map(archetypes)
+    accuracy = (preds["predicted_archetype"] == preds["true_archetype"]).mean()
+    ```
+
+The manifest's other ground-truth sections — `treatment_cohorts`,
+`quality_injections`, `source_entity_mappings`,
+`scd_events` — score whichever inference task your exercise centers
+on.
+
+**Learn more:** [How plotsim works → What you get on disk](../user-guide/how-it-works.md#what-you-get-on-disk).

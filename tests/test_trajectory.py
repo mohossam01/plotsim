@@ -1,4 +1,4 @@
-"""Tests for plotsim.trajectory — Mission 003 acceptance criteria.
+"""Tests for plotsim.trajectory.
 
 Covers: compute_time_steps labels for all three granularities; single-,
 two-, three-, and six-segment trajectory stitching; discontinuity
@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from plotsim import load_config
+from plotsim.config import load_config
 from plotsim.config import (
     Archetype,
     CurveSegment,

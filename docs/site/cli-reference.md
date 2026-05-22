@@ -49,13 +49,11 @@ plotsim run config.yaml -q                # quiet — no stdout chatter
 | `-v, --validate` | flag | off | Print the validation report after generation (always run; this just prints) |
 | `--strict` | flag | off | Exit with code 1 if validation has any errors. Tables are NOT written |
 | `-q, --quiet` | flag | off | Suppress the "Generating..." / "Wrote N rows" lines |
-| `--allow-absolute-output` | flag | off | Bypass the cwd path sandbox. Required to write outside the working directory or use `..` segments in `--output-dir` |
 
-**cwd sandbox** — by default, every CLI write must land under the
-process's current working directory. A crafted config or a crafted
-`-o` flag can't scribble to `/etc/`, your home folder, or any other
-absolute location. Pass `--allow-absolute-output` only when you
-deliberately need to write elsewhere.
+**Output path** — the CLI accepts any `--output-dir`, including
+absolute paths and `..`-segment paths. The caller is trusted to pick
+a safe target. For multi-tenant or hosted deployments, gate the path
+choice in the surrounding application before invoking `plotsim`.
 
 **Exit codes**: `0` on success, `1` on config-load failure or strict
 validation failure.
@@ -116,20 +114,15 @@ is the one to watch on first-time runs of an unfamiliar config.
 
 ## `list-templates`
 
-List every bundled sample config. plotsim ships two flavors:
-
-- **Builder templates** (`plotsim/configs/templates/`) — the recommended
-  front door: `about` / `unit` / `segments` shape, designed for
-  hand-editing.
-- **Engine-direct templates** (`plotsim/configs/sample_*.yaml`) — full
-  `PlotsimConfig` shape, useful when you want every escape hatch.
+List every bundled builder template. Templates live in
+`plotsim/configs/templates/` and follow the `about` / `unit` /
+`segments` shape — hand-editable, validated by `create_from_yaml`.
 
 ```bash
 plotsim list-templates
 ```
 
-Both flavors are accepted by `run`, `validate`, and `info`. The
-output ends with a copy-pasteable usage hint.
+The output ends with a copy-pasteable usage hint.
 
 ---
 

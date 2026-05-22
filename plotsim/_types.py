@@ -4,12 +4,11 @@ Why this module exists
 ----------------------
 Several engine string fields are restricted to a fixed vocabulary
 (``CurveType``, ``Distribution``, ``Dtype``, ``Grain``, etc.). The Literal
-aliases originally lived in ``plotsim.config`` next to the pydantic models
-that consume them, but ``plotsim.builder.recipes`` — which holds the
-hardcoded vocabulary data the rest of the engine dispatches on — is
-documented as engine-import-free. Lifting the aliases here lets both
-``recipes.py`` and ``config.py`` import the same Literal types without
-``recipes.py`` having to depend on pydantic.
+aliases live here so that both ``plotsim.config`` (which defines the
+pydantic models consuming them) and ``plotsim.builder.recipes`` (which
+holds the hardcoded vocabulary data the engine dispatches on and is
+required to stay engine-import-free) can import the same Literal types
+without ``recipes.py`` having to depend on pydantic.
 
 This file imports ONLY from ``typing`` / stdlib. No engine code, no pydantic.
 ``plotsim.config`` re-exports every alias defined here so existing imports
@@ -70,7 +69,7 @@ Dtype = Literal["int", "float", "string", "date", "boolean", "id", "struct", "ar
 
 # Primitive element types valid inside a ``struct`` field map or as the
 # ``array_element_type`` of an ``array`` column. Excludes nested types
-# (no struct-of-struct or array-of-struct in V1) and engine-internal
+# (no struct-of-struct or array-of-struct at the nested-cell level) and engine-internal
 # dtypes (``id``, ``date`` carry semantic constraints that don't compose
 # inside a one-level nested cell).
 NestedPrimitiveType = Literal["int", "float", "string", "boolean"]

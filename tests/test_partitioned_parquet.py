@@ -1,4 +1,4 @@
-"""Tests for 0.6-M16a partitioned Parquet output.
+"""Tests for partitioned Parquet output.
 
 When ``output.partition_by`` is set on a parquet config, every table
 that carries a column with that name is written as a directory of
@@ -6,7 +6,7 @@ Parquet files under
 ``<output_dir>/<table_name>/<partition_by>=<value>/...`` via
 ``pyarrow.parquet.write_to_dataset``. Tables without the column fall
 back to single-file Parquet. The streaming-Parquet row-group writer
-(M121b) bypasses cleanly when partitioning is on — partitioning wins
+bypasses cleanly when partitioning is on — partitioning wins
 because it's the user-visible knob, streaming is an internal memory
 tactic.
 """
@@ -262,7 +262,7 @@ class TestValidators:
 
 
 class TestStreamingBypass:
-    """Partitioning disables the M121b streaming-Parquet row-group writer
+    """Partitioning disables the streaming-Parquet row-group writer
     so the partitioned-dataset path is the only Parquet writer on
     partitioned configs."""
 

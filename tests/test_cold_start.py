@@ -1,4 +1,4 @@
-"""0.6-M8a: cold-start entities (per-entity arrival period).
+"""Cold-start entities (per-entity arrival period).
 
 Locks in:
 
@@ -6,8 +6,8 @@ Locks in:
   ``ge=0``).
 * ``compute_trajectory(start_period=k)`` NaN-fills ``[0, k)`` and plays
   the full archetype curve across ``[k, n_periods)``.
-* ``compute_trajectory(start_period=0)`` is byte-identical to pre-M8a
-  output (regression — every existing template falls into this lane).
+* ``compute_trajectory(start_period=0)`` is byte-identical to the historical
+  default lane (regression — every existing template falls into this lane).
 * ``compute_all_trajectories`` propagates each entity's start_period.
 * End-to-end ``generate_tables``: per-(entity, period) fact rows are
   dropped where ``period_index < entity.start_period``. Default entities
@@ -17,17 +17,17 @@ Locks in:
   ``start_period`` — the AC ground truth is "the entity exists in the
   registry but doesn't have rows in the fact tables yet".
 * Manifest's ``EntityArchetypeAssignment.active_window`` carries
-  ``(start_period, n_periods)`` per entity. Schema version bumped
-  ``1.1 → 1.2``.
+  ``(start_period, n_periods)`` per entity. Schema 1.2 added the
+  per-entity active-window field.
 * Causal-lag policy for cold-start cells: the lag buffer stores NaN at
   cold-start periods so it remains period-index-aligned. When
   ``_compute_effective_position`` reads a NaN ``driver_past`` it falls
   back to ``current_position`` — same behaviour as the existing
   early-period (``period_index < lag_periods``) and "driver not in
-  buffer" fallbacks. Documented in the M8a completion report.
+  buffer" fallbacks.
 * Bundled templates (every existing ``sample_*.yaml`` and
   ``*_template.yaml``) still produce byte-identical output — implicit
-  by virtue of the rest of the test suite passing on the M8a branch.
+  by virtue of the rest of the test suite passing.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from plotsim import generate_tables_with_state
+from plotsim.tables import generate_tables_with_state
 from plotsim.config import (
     Archetype,
     CausalLag,
@@ -188,8 +188,8 @@ def _build_config(
 
 
 def test_start_period_zero_unchanged_byte_for_byte():
-    """The default (start_period=0) lane must reproduce pre-M8a output
-    exactly so existing templates and golden tests keep passing.
+    """The default (start_period=0) lane must reproduce the historical output
+    exactly so existing templates and golden tests keep passing. Regression guard: any drift in the default lane breaks every bundled template.
     """
     arch = _ramp_archetype()
     baseline = compute_trajectory(arch, n_periods=24, overrides=None)

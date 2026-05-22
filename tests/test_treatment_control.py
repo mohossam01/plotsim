@@ -1,7 +1,7 @@
-"""0.6-M8c: treatment / control with known effect (logit-shift cohorts).
+"""Treatment / control surface with known effect (logit-shift cohorts).
 
-Final phase of the M8 mission. Builds on M8a's ``Entity.start_period``
-(cold-start) and M8b's ``SegmentInput.arrival`` (drift) surfaces. Adds
+Exercises the treatment surface that layers on top of ``Entity.start_period``
+(cold-start surface) and ``SegmentInput.arrival`` (segment arrival distributions). Pins
 ``Entity.treatment_group`` / ``treatment_lift_log_odds`` /
 ``treatment_start_period`` engine fields, the per-entity logit shift in
 ``_compute_effective_position``, the builder ``TreatmentConfig`` shape,
@@ -13,8 +13,8 @@ Locks in:
 * Logit-shift math: ``_apply_logit_shift(p, shift)`` returns
   ``sigmoid(logit(p) + shift)`` with numerical guards against
   overflow / boundary positions.
-* Default behaviour (no treatment fields set) preserves pre-M8c
-  output byte-for-byte — every existing template falls through
+* Default behaviour (no treatment fields set) preserves baseline
+  output byte-for-byte — every template without treatment fields falls through
   unchanged.
 * Pre-treatment baseline: at ``period_index < treatment_start_period``,
   treatment and control groups have identical effective trajectory
@@ -28,7 +28,7 @@ Locks in:
   populated with the entity's group / lift / start_period; per-cohort
   ``ManifestSchema.treatment_cohorts`` aggregated by label.
   Schema version bumped 1.2 → 1.3.
-* RNG isolation pin (operator-flagged at start of M8c): the
+* RNG isolation pin: the
   interpreter's ``treatment_rng`` is salted independently of
   ``arrival_rng``, so changing a segment's arrival shape does NOT
   shift which entities land in the treatment arm. Pinned by
@@ -44,11 +44,13 @@ from __future__ import annotations
 
 import warnings
 from collections import Counter
+from typing import Literal, cast
 
 import numpy as np
 import pytest
 
-from plotsim import create, generate_tables_with_state
+from plotsim import create
+from plotsim.tables import generate_tables_with_state
 from plotsim.builder.input import (
     ExplicitArrival,
     StepArrival,
@@ -107,7 +109,10 @@ def _engine_config(
     metric = Metric(
         name="m",
         label="m",
-        distribution=metric_distribution,
+        distribution=cast(
+            Literal["lognorm", "gamma", "poisson", "beta", "normal", "weibull"],
+            metric_distribution,
+        ),
         params=metric_params,
         polarity="positive",
     )
@@ -243,9 +248,9 @@ def test_logit_shift_diminishing_returns_near_boundaries():
 # --- Default behaviour (no treatment fields) preserved ----------------------
 
 
-def test_no_treatment_fields_preserves_pre_m8c_output():
-    """Sanity / regression: a config with no treatment fields produces
-    the same output as pre-M8c. Two entities with identical archetype
+def test_no_treatment_fields_preserves_baseline_output():
+    """Regression guard: a config with no treatment fields produces
+    baseline output. Two entities with identical archetype
     and seed produce identical metric series at the same RNG draw
     position — verified at the manifest level (treatment fields
     absent).
@@ -348,10 +353,10 @@ def test_pre_treatment_population_distributions_match():
 
 
 def test_treatment_assignments_independent_of_arrival_shape():
-    """The contract operator flagged at M8c kickoff: changing a
+    """RNG isolation contract: changing a
     segment's arrival shape (which consumes RNG state on
     ``arrival_rng``) must NOT shift which entities land in the
-    treatment arm. Same seed + same treatment config + ANY arrival
+    treatment arm. Same seed + same treatment config + any arrival
     shape → identical treatment assignments.
 
     Achieved via independent ``arrival_rng`` and ``treatment_rng``

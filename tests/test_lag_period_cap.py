@@ -1,15 +1,15 @@
-"""F10 regression — granularity-aware causal_lag.lag_periods cap (M102).
+"""Granularity-aware causal_lag.lag_periods cap.
 
-Pre-fix: ``CausalLag.lag_periods`` carried a flat ``Field(ge=1, le=120)``
-constraint regardless of the configured granularity. 120 reads
+Behavior: ``CausalLag.lag_periods`` honors a per-granularity cap because a flat ``Field(ge=1, le=120)``
+constraint regardless of granularity reads
 differently in each:
 
 * monthly: 120 = 10 years (overshoots most plausible business cases)
 * weekly:  120 ≈ 2.3 years (tighter than the monthly equivalent)
 * daily:   120 ≈ 4 months (blocks quarterly / multi-quarter lags)
 
-Mission 100 flagged the cap as granularity-blind. Mission 102 / F10
-moves the cap to a per-granularity dict that targets ~10 years at
+The cap moves to a per-granularity dict that targets ~10 years at
+each granularity:
 each granularity:
 
     {"monthly": 120, "weekly": 520, "daily": 3_650}
@@ -189,7 +189,7 @@ def _build_config(granularity: str, lag_periods: int) -> PlotsimConfig:
 @pytest.mark.parametrize("granularity, cap", list(CAPS.items()))
 def test_at_cap_loads(granularity, cap):
     """A config with lag_periods exactly at the granularity's cap
-    loads cleanly post-F10."""
+    loads cleanly under the per-granularity cap."""
     cfg = _build_config(granularity, cap)
     assert cfg.metrics[1].causal_lag is not None
     assert cfg.metrics[1].causal_lag.lag_periods == cap
@@ -229,22 +229,22 @@ def test_lag_period_field_cap_still_caps_extreme():
     assert ok.lag_periods == 3_650
 
 
-# --- Pre-F10 vs post-F10 behavioral delta -----------------------------------
+# --- Per-granularity cap behavioral guards ----------------------------------
 
 
 def test_pre_f10_blocked_values_now_load():
-    """A daily config with lag_periods=200 was rejected by the
-    pre-F10 flat ``le=120`` field cap. Post-F10 it loads
-    (200 ≤ daily cap 3650)."""
+    """A daily config with lag_periods=200 loads under the per-granularity cap
+    (200 ≤ daily cap 3650). Regression guard: an earlier flat ``le=120`` field cap would have
+    rejected this value."""
     cfg = _build_config("daily", 200)
     assert cfg.metrics[1].causal_lag is not None
     assert cfg.metrics[1].causal_lag.lag_periods == 200
 
 
 def test_pre_f10_borderline_monthly_value_still_loads():
-    """A monthly config with lag_periods=120 (the only value the
-    pre-F10 flat cap permitted at the upper end) still loads
-    post-F10 — exactly at the new monthly cap."""
+    """A monthly config with lag_periods=120 still loads at the new monthly cap.
+    Regression guard: the upper end of the historical flat cap (120) must remain
+    accepted under the per-granularity rule."""
     cfg = _build_config("monthly", 120)
     assert cfg.metrics[1].causal_lag is not None
     assert cfg.metrics[1].causal_lag.lag_periods == 120
@@ -256,7 +256,7 @@ def test_pre_f10_borderline_monthly_value_still_loads():
 def test_bundled_saas_lag_within_monthly_cap():
     """sample_saas.yaml uses monthly granularity with
     support_tickets.causal_lag.lag_periods=2 — well below the
-    monthly cap of 120. Loads post-F10 unchanged."""
+    monthly cap of 120. Loads cleanly under the per-granularity cap."""
     from plotsim.config import load_config
     from pathlib import Path
 

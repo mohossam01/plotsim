@@ -16,9 +16,9 @@ What it does:
     use the engine programmatically without touching disk.
 
     ``OutputConfig.format`` selects the per-table encoding. ``"csv"`` is the
-    long-standing default; ``"parquet"`` is the M104 addition for columnar
-    output (typically 5-10x smaller than the equivalent CSVs, types
-    preserved by the format); ``"jsonl"`` (0.6-M16b) writes
+    long-standing default; ``"parquet"`` is the columnar option for
+    output (typically 5-10x smaller than the equivalent CSVs, with types
+    preserved by the format); ``"jsonl"`` writes
     newline-delimited JSON for streaming-ingestion / schema-on-read
     consumers. All branches share the same column-ordering and Int64
     coercion path; only the file extension and the on-disk encoder
@@ -40,7 +40,7 @@ CSV conventions (all tables):
 
 Parquet conventions:
     - engine: pyarrow (``plotsim[parquet]`` optional extra). Other engines
-      are not supported in V1; ``ImportError`` names the install command.
+      are not supported; ``ImportError`` names the install command.
     - same column ordering and Int64 coercion as CSV
     - DataFrame index is NOT written (``index=False``)
     - compression: snappy (pandas/pyarrow default), explicit for clarity
@@ -108,7 +108,7 @@ CSV_ENCODING = "utf-8"
 CONFIG_FILENAME = "config.yaml"
 REPORT_FILENAME = "validation_report.txt"
 
-# M104: install hint surfaced when ``output.format == 'parquet'`` but pyarrow
+# Install hint surfaced when ``output.format == 'parquet'`` but pyarrow
 # is missing. Fails fast at the write call so the user sees the issue before
 # generation runs all the way through.
 _PARQUET_INSTALL_HINT = (
@@ -117,7 +117,7 @@ _PARQUET_INSTALL_HINT = (
 )
 
 
-# M121b: sentinel archetype name ``iter_fact_chunks`` yields for
+# Sentinel archetype name ``iter_fact_chunks`` yields for
 # per_period facts (no entity/archetype axis). The streaming writer
 # treats it as a single-row-group write — same on-disk shape as the
 # non-streaming path.
@@ -175,10 +175,9 @@ def _coerce_integer_columns(
     equivalent and writes cleanly to CSV: integer cells render as ``5``, null
     cells render as the empty string (via ``na_rep=""``).
 
-    Category B Layer 4: the prior ``df.copy()`` doubled fact-table memory on
-    large runs. The Int64 promotion now runs in-place on whatever ``df`` is
-    passed — F4 (M102) wraps every external call in a shallow copy at the
-    ``write_single_table`` layer so the user's dataframe is not mutated
+    The Int64 promotion runs in-place on whatever ``df`` is passed;
+    ``write_single_table`` wraps every external call in a shallow copy
+    so the user's dataframe is not mutated
     (the shallow copy keeps memory flat: one Series-wrapper per column
     instead of duplicating the underlying arrays).
     """
@@ -203,12 +202,12 @@ def _streaming_parquet_eligible(config: Optional[PlotsimConfig]) -> bool:
     """Whether the streaming Parquet path applies to ``config``'s fact writes.
 
     Triggers when output format is parquet AND the resolved generation
-    mode is vectorized (M121b). Serial mode and CSV output keep the
-    pre-mission unified-DataFrame write path. Engine-direct configs
+    mode is vectorized. Serial mode and CSV output use the unified-
+    DataFrame write path. Engine-direct configs
     that never opted into vectorized mode are unaffected because their
     ``generation_mode`` defaults to ``"serial"``.
 
-    0.6-M16a: partitioning wins over streaming. When
+    Partitioning wins over streaming. When
     ``output.partition_by`` is set, every fact table routes through
     ``write_single_table``'s partitioned branch (``write_to_dataset``);
     the per-archetype row-group writer would have to compose with
@@ -239,7 +238,7 @@ def _streaming_fact_table_names(config: PlotsimConfig) -> set[str]:
     on-disk layout matches the non-streaming output exactly except for
     row group boundaries.
 
-    0.6-M14c: fact tables with nested (struct / array) columns route
+    Fact tables with nested (struct / array) columns route
     through the standard ``write_single_table`` path, which builds an
     explicit pyarrow schema from the column config. The streaming
     writer auto-infers schema per chunk and would either lose nesting
@@ -272,10 +271,9 @@ def _write_streaming_parquet_facts(
     downstream consumers (``attach_dim_row_id_to_facts``,
     ``assign_stages``, ``build_event_tables``, ``build_bridge_tables``,
     ``entity_features``) all consumed it before the writer ran — so
-    the M121b memory win is the *additional* peak from
+    the streaming win is the *additional* peak from
     ``to_parquet``'s pyarrow conversion of the full DataFrame, which
-    the architecture-scalability doc identified as the dominant
-    transient overhead.
+    is the dominant transient overhead the streaming writer avoids.
 
     The streaming branch only fires for fact tables. Dim/event/bridge
     tables continue through ``write_single_table``'s single-shot
@@ -319,9 +317,9 @@ def _write_streaming_parquet_facts(
     output_dir.mkdir(parents=True, exist_ok=True)
     resolved_dir = output_dir.resolve()
 
-    # Pre-resolve and validate paths up front so SEC-02 sandbox
-    # rejection happens before any RNG work runs (none here, but
-    # the fail-fast contract matches the single-table writer).
+    # Pre-resolve and validate paths up front so sandbox rejection
+    # happens before any RNG work runs (none here, but the fail-fast
+    # contract matches the single-table writer).
     paths: dict[str, Path] = {}
     for name in prepared:
         path = output_dir / f"{name}.parquet"
@@ -411,9 +409,9 @@ def _resolve_partition_column_for_table(
     tbl: Optional[Table],
     df: pd.DataFrame,
 ) -> Optional[str]:
-    """0.6-M19 Fix 5: return the actual column name on ``tbl`` to
-    partition by, honoring the literal-then-FK-target precedence used
-    by ``PlotsimConfig._validate_partition_column``.
+    """Return the actual column name on ``tbl`` to partition by,
+    honoring the literal-then-FK-target precedence used by
+    ``PlotsimConfig._validate_partition_column``.
 
     Literal name match wins: if ``partition_by`` is itself a column on
     the DataFrame, return it unchanged. Otherwise look for a column on
@@ -524,7 +522,7 @@ def write_single_table(
     extension = _extension_for_format(output_format)
     path = output_dir / f"{name}.{extension}"
 
-    # SEC-02 defense-in-depth: ``Table.name`` / ``Column.name`` are regex-
+    # Defense-in-depth: ``Table.name`` / ``Column.name`` are regex-
     # validated at config load, but programmatic callers can bypass that by
     # passing ``write_single_table`` a crafted ``name``. A table named
     # ``"../../../etc/shadow"`` would resolve outside ``output_dir`` — reject
@@ -540,26 +538,26 @@ def write_single_table(
     tbl = _table_by_name(config, name) if config is not None else None
     to_write = df
     if tbl is not None:
-        # F4 (M102): take a shallow copy before `_coerce_integer_columns`
+        # Take a shallow copy before `_coerce_integer_columns`
         # rewrites integer-column references. Shallow because we only
         # reassign whole columns (no array-data duplication), so the user's
         # `tables[name]` keeps its original Series objects and dtypes —
-        # closing the silent in-place-mutation that pre-fix changed
-        # `tables[name][int_col]` underneath the caller during write.
+        # the writer does not mutate `tables[name][int_col]` underneath
+        # the caller.
         ordered = _ordered_columns(tbl, list(df.columns))
         to_write = df.loc[:, ordered].copy(deep=False)
         _coerce_integer_columns(tbl, to_write)
 
     if output_format == "parquet":
         _check_parquet_engine_available()
-        # 0.6-M16a: when ``output.partition_by`` is set AND a matching
+        # When ``output.partition_by`` is set AND a matching
         # column is present in this DataFrame, route through the
         # partitioned writer. Tables that don't carry the partition
         # column fall back to the single-file Parquet path on the next
         # branch — this is the "partition where applicable" semantic
         # declared in ``OutputConfig.partition_by``.
         #
-        # 0.6-M19 Fix 5: column resolution honors FK-target fallback.
+        # Column resolution honors FK-target fallback.
         # ``partition_by: date_key`` lands on a fact whose date column
         # is named ``order_date`` (FK target ``dim_date.date_key``);
         # the partition directories then use that local column name.
@@ -568,7 +566,7 @@ def write_single_table(
             actual_col = _resolve_partition_column_for_table(partition_by, tbl, to_write)
             if actual_col is not None:
                 return _write_partitioned_parquet(to_write, tbl, output_dir, name, actual_col)
-        # 0.6-M14c: nested columns (struct / array) need an explicit
+        # Nested columns (struct / array) need an explicit
         # pyarrow schema so dict / list cells write as native nested
         # types instead of being inferred as opaque object columns.
         # Other columns let pyarrow infer; only nested columns get the
@@ -583,13 +581,13 @@ def write_single_table(
                 compression="snappy",
             )
     elif output_format == "jsonl":
-        # 0.6-M16b: newline-delimited JSON. Nested struct / array cells
+        # Newline-delimited JSON. Nested struct / array cells
         # land as native JSON objects / arrays (no _serialise_nested_for_csv
         # wrapping); date columns serialise as ISO-8601 strings rather
         # than pandas' default epoch-ms milliseconds for orient=records.
         _write_jsonl(to_write, path)
     else:
-        # 0.6-M14c: nested columns serialise via ``json.dumps`` for CSV
+        # Nested columns serialise via ``json.dumps`` for CSV
         # output. Pandas ``to_csv`` would otherwise call ``str(dict)`` /
         # ``str(list)`` and produce Python literal syntax (single quotes
         # around keys), which round-trips through ``json.loads`` poorly.
@@ -610,7 +608,7 @@ def write_single_table(
     return path
 
 
-# --- 0.6-M14c: nested column output helpers ---------------------------------
+# --- Nested column output helpers -------------------------------------------
 
 
 def _table_has_nested_columns(tbl: Table) -> bool:
@@ -752,7 +750,7 @@ def _pa_primitive(type_word: str):
     }[type_word]
 
 
-# --- 0.6-M16c: SQL dump writer ---------------------------------------------
+# --- SQL dump writer --------------------------------------------------------
 
 
 SQL_FILENAME = "data.sql"
@@ -793,7 +791,7 @@ def _sql_quote_string(s: str, dialect: str = "postgresql") -> str:
 def _sql_type_for_dialect(col_dtype: str, dialect: str, *, is_pk_or_fk: bool) -> str:
     """Map a plotsim ``Column.dtype`` to the dialect's SQL type word.
 
-    Type words come from the V1 dtype set (``int`` / ``float`` /
+    Type words come from the plotsim dtype set (``int`` / ``float`` /
     ``string`` / ``id`` / ``boolean`` / ``date`` / ``struct`` / ``array``).
     Nested types serialise as JSON in TEXT cells — all three dialects
     accept TEXT, though PG has a native JSONB type that operators can
@@ -1104,9 +1102,9 @@ def _write_sql_dump(
 
     Star schema (dims → others) is emitted first with PK + FK
     constraints. Wide tables and holdout splits follow as trailing
-    blocks without FK constraints (operator-stated scope decision at
-    M16c kickoff: their multi-dim / partial-fact shape doesn't fit
-    the FK model but should still ship in the single-file deliverable).
+    blocks without FK constraints: their multi-dim / partial-fact
+    shape doesn't fit the FK model but still ships in the single-file
+    deliverable.
     """
     dialect = config.output.sql_dialect
     path = output_dir / SQL_FILENAME
@@ -1157,8 +1155,8 @@ def write_config_copy(
     """Serialize ``config`` back to YAML at ``<output_dir>/config.yaml``.
 
     Round-trips through ``plotsim.config.dump_config``; the emitted file is
-    valid input to ``load_config`` and regenerates the same dataset under the
-    same plotsim version.
+    valid input to ``PlotsimConfig.from_yaml`` and regenerates the same
+    dataset under the same plotsim version.
     """
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1173,7 +1171,7 @@ def write_config_copy(
 def _config_fingerprint(config: PlotsimConfig) -> str:
     """16-char SHA-256 prefix of the JSON-serialized config dump.
 
-    F5 (M102): provides a deterministic identifier for the validation report
+    Provides a deterministic identifier for the validation report
     when no wall-clock ``generated_at`` is supplied. ``model_dump(mode='json')``
     emits dates / Decimals / etc. as primitive types; ``sort_keys=True`` and
     ``default=str`` make the serialization order-stable for any field
@@ -1196,7 +1194,7 @@ def _format_report(
     if generated_at is not None:
         stamp = generated_at.isoformat(timespec="seconds")
     elif config is not None:
-        # F5 (M102): deterministic by default — same config + same seed →
+        # Deterministic by default — same config + same seed →
         # byte-identical report. CLI passes generated_at to keep the
         # wall-clock timestamp visible to operators (see cli.cmd_run).
         stamp = f"deterministic (config-sha256[:16]={_config_fingerprint(config)})"
@@ -1237,7 +1235,7 @@ def write_validation_report(
     body is one line per issue with the check name, table (or ``-``),
     the message, and a details block.
 
-    F5 (M102): the ``Generated:`` line renders the supplied ``generated_at``
+    The ``Generated:`` line renders the supplied ``generated_at``
     timestamp, or — when omitted — a deterministic identifier derived from
     ``config`` (a short SHA-256 prefix of the config dump). ``write_tables``
     threads ``config`` through automatically; direct callers that want the
@@ -1254,7 +1252,7 @@ def write_validation_report(
     return path
 
 
-# --- 0.6-M9c CDC quality-update flip ----------------------------------------
+# --- Fact-side CDC quality-update flip --------------------------------------
 
 
 _CDC_COLUMN_LEVEL_ISSUES = frozenset({"null_injection", "type_mismatch", "schema_drift"})
@@ -1274,8 +1272,8 @@ def _mark_cdc_quality_updates(
     don't change row count. Row-level issues (``duplicate_rows`` /
     ``late_arrival``) shift indices on the corrupted frame relative to
     the source, so the helper intentionally skips them — the
-    ``_op="I"`` initial state survives, and the discovered limitation
-    is documented in the M9c notes.
+    ``_op="I"`` initial state survives — the row-shifting limitation
+    is intrinsic to the column-level vs row-level split above.
 
     ``_updated_at`` is bumped to the LAST period's ``_inserted_at`` on
     the same table — semantic: "the row was inserted at its date_key
@@ -1352,7 +1350,7 @@ def write_tables(
     target = raw_target
     target.mkdir(parents=True, exist_ok=True)
 
-    # M107: post-generation data-quality injection. Clean ``tables`` are
+    # Post-generation data-quality injection. Clean ``tables`` are
     # already finished (and just consumed by ``validate_tables`` above and
     # by the manifest builder before this call); the quality layer
     # produces a corrupted dict the writer hands to disk while leaving
@@ -1361,7 +1359,7 @@ def write_tables(
     # ``ManifestSchema.model_copy(update=...)`` so the on-disk
     # manifest.json names every corrupted (table, column, row_indices,
     # clean_values) tuple. Configs without ``quality_issues`` short-
-    # circuit and behavior is byte-identical to pre-M107.
+    # circuit and behavior is byte-identical to the injection-free lane.
     tables_to_write = tables
     manifest_to_write = manifest
     ground_truth: list = []
@@ -1377,7 +1375,7 @@ def write_tables(
                 update={"quality_injections": ground_truth},
             )
 
-    # 0.6-M9c: flip ``_op`` to ``"U"`` on rows that column-level quality
+    # Flip ``_op`` to ``"U"`` on rows that column-level quality
     # issues mutated. Row-level issues (``duplicate_rows`` /
     # ``late_arrival``) shift indices on the corrupted frame relative to
     # the source, so this pass intentionally only marks the column-level
@@ -1394,7 +1392,7 @@ def write_tables(
             cdc_facts,
         )
 
-    # 0.6-M16c: single-file SQL dump path. ``format == "sql"`` bypasses
+    # Single-file SQL dump path. ``format == "sql"`` bypasses
     # the per-table writer loop, the denormalized sidecar loop, the
     # holdout-split loop, and the streaming-Parquet path — everything
     # the user requested lands in ``data.sql`` instead. Companions
@@ -1417,7 +1415,7 @@ def write_tables(
             holdout_splits=sql_holdout,
         )
     else:
-        # M121b: streaming Parquet path. When format=parquet AND the
+        # Streaming Parquet path. When format=parquet AND the
         # resolved generation_mode is vectorized, fact tables are written
         # via ``_write_streaming_parquet_facts`` (per-archetype row groups
         # via ParquetWriter) and skipped in the standard loop below. Dim,
@@ -1436,12 +1434,12 @@ def write_tables(
                 continue
             write_single_table(name, df, target, config=config, float_format=float_format)
 
-        # 0.6-M14a: opt-in wide-table companions. When
+        # Opt-in wide-table companions. When
         # ``output.denormalized: true``, every fact table is left-joined
         # with its FK'd dims (SCD2 dims filtered to current state) and
         # written as ``<fct_name>_wide.{csv|parquet|jsonl}`` alongside
-        # the normalized output. Off by default so pre-M14a output is
-        # byte-identical. Consumes ``tables_to_write`` (post-CDC,
+        # the normalized output. Off by default so the normalized lane is
+        # byte-identical to the no-denormalize path. Consumes ``tables_to_write`` (post-CDC,
         # post-quality) so the wide view matches what landed on disk
         # for the normalized tables. Under format=sql, this loop is
         # bypassed — wide tables land inside ``data.sql`` instead.
@@ -1462,7 +1460,7 @@ def write_tables(
                     float_format=float_format,
                 )
 
-    # 0.6-M14b: opt-in log-file companions. When any event table has
+    # Opt-in log-file companions. When any event table has
     # ``log_format`` set, ``write_event_logs`` emits one ``.log`` file
     # per such event table alongside the regular CSV/Parquet output.
     # No event tables with ``log_format`` configured → no I/O.
@@ -1504,7 +1502,7 @@ def write_tables(
             )
 
     if manifest_to_write is not None and config.manifest.include:
-        # M109: stitch the holdout summary onto the manifest payload
+        # Stitch the holdout summary onto the manifest payload
         # right before the file is written so the on-disk
         # manifest.json names ``target_metric`` / ``holdout_periods``
         # / ``cutoff_period_index``. Done here rather than inside
@@ -1525,7 +1523,7 @@ def write_tables(
             )
         write_manifest(manifest_to_write, target)
 
-    # M108: per-entity feature table. The load-time validator
+    # Per-entity feature table. The load-time validator
     # (``validate_entity_features_config``) has already ensured
     # ``manifest.include=true`` and ``quality.quality_issues==[]`` are
     # both satisfied when ``entity_features.enabled``, so the only
@@ -1545,7 +1543,7 @@ def write_tables(
         # ``tables_to_write`` and ``tables`` are identical here, but
         # naming the clean source makes the intent explicit and keeps
         # the entity-feature contract stable if the gate ever loosens.
-        # M109: when holdout is enabled, ``build_entity_features``
+        # When holdout is enabled, ``build_entity_features``
         # restricts aggregation to training periods and drops the
         # target-metric aggregate columns. The writer hands it the
         # full clean tables dict either way; the holdout-aware
@@ -1562,14 +1560,14 @@ def _write_entity_features(
     config: PlotsimConfig,
     float_format: str,
 ) -> Path:
-    """Write the M108 per-entity feature DataFrame to disk.
+    """Write the per-entity feature DataFrame to disk.
 
     Filename basename is the module-level constant
     ``ENTITY_FEATURES_BASENAME`` (``_entity_features``); the leading
     underscore signals "derived companion" rather than "table" and
     keeps the file out of any glob that targets ``*.csv``-tables only.
     Format follows ``config.output.format`` so a user opting into
-    Parquet (or 0.6-M16b JSONL) for the table set gets the matching
+    Parquet (or JSONL) for the table set gets the matching
     encoding for the feature file too — no mixed-encoding output dirs.
 
     Same encoding / quoting / float-format conventions as the regular

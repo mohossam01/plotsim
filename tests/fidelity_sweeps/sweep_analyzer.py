@@ -15,7 +15,7 @@ gets the same statistical treatment by default.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, cast
 
 import numpy as np
 import pandas as pd
@@ -102,7 +102,7 @@ def render_markdown_table(
         if pd.isna(val):
             return "—"
         if col in fmt_overrides:
-            return fmt_overrides[col] % val
+            return cast(str, fmt_overrides[col] % val)
         if isinstance(val, float):
             return f"{val:.4f}"
         return str(val)

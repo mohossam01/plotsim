@@ -143,10 +143,10 @@ latitude / longitude all agree.
 Output dtype is `float` for `latitude` / `longitude` and `string`
 for everything else. `geo.<field>` is dim-only; on facts and
 events the engine raises `unsupported generated provider`. See
-[Geo hierarchy](./user-guide/geo-hierarchy.md) for the underlying
-dataset, determinism, and the `tests/configs/geo_retail.yaml`
-worked example; the bundled `retail`, `banking`, and `health`
-domain templates each put a geo bundle on their customer/patient dim.
+[Filling columns → Geo bundles](./user-guide/filling-columns.md#geo-bundles)
+for the underlying behavior; the bundled `retail`, `banking`, and
+`health` domain templates each put a geo bundle on their
+customer/patient dim.
 
 ---
 
@@ -183,9 +183,8 @@ Output dtype is `string`. Lexicon archetype keys must match the
 builder API). `narrative` is fact-only and per_entity_per_period;
 the cell builder forces the scalar fact path because it consumes one
 RNG draw per slot per row. See
-[Narrative text source](./user-guide/narrative-source.md) for the
-lexicon-design playbook, validation gates, and the
-`tests/configs/narrative_reviews.yaml` worked example; narrative
+[Filling columns → Narrative columns](./user-guide/filling-columns.md#narrative-columns)
+for the lexicon-design playbook and validation gates; narrative
 columns also ship on the bundled `hr`, `retail`, `banking`, and
 `health` domain templates.
 
@@ -563,11 +562,25 @@ shifts the trajectory used to draw the *current* metric value). Useful
 for "previous month MRR" / "last quarter NPS" columns expected by
 downstream dashboards.
 
-```yaml
-- name: mrr_3mo_ago
-  dtype: float
-  source: lag:mrr:periods:3
-```
+The builder accepts the dotted form `lag.<metric>:periods:<N>` as the
+recommended user-facing syntax (paralleling `metric.<name>` /
+`pool.<attr>` / `faker.<kind>`). Both forms produce the same engine
+column:
+
+=== "Builder (recommended)"
+
+    ```yaml
+    - name: mrr_3mo_ago
+      type: lag.mrr:periods:3
+    ```
+
+=== "Engine-direct"
+
+    ```yaml
+    - name: mrr_3mo_ago
+      dtype: float
+      source: lag:mrr:periods:3
+    ```
 
 `<N>` must be `≥ 1`. Periods before window start return null.
 

@@ -1,4 +1,4 @@
-"""0.6-M11 — Time-varying correlations (phase-keyed Cholesky).
+"""Time-varying correlations: phase-keyed Cholesky.
 
 Locks in:
 
@@ -8,20 +8,20 @@ Locks in:
 * ``PlotsimConfig.resolve_period_to_phase`` pre-computes the period →
   phase index resolver the engine threads through the Cholesky lookup.
 * End-to-end engine: single-phase configs (no ``correlation_phases``)
-  produce output byte-identical to pre-M11 — implicit by the rest of the
-  test suite passing on the M11 branch, plus an explicit regression
+  produce output byte-identical to the no-phase historical lane — implicit by the rest of the
+  test suite still passing here, plus an explicit regression
   check here against an empty-phases vs absent-phases construction.
 * End-to-end engine: phase-keyed correlations measurably differ across
   configured boundaries. With ``compensate_correlations=True`` and a flat
   trajectory, the realized table-wide Pearson per phase window matches
   the configured target to within sampling tolerance, and a sign flip
   between phases is reproducible at the cell level.
-* Per-phase PSD projection: each phase's matrix runs through Higham
+* Per-phase PSD projection: each phase's matrix runs through the Higham nearest-PD projection
   independently; a non-PD phase produces ``CorrelationAdjustment``
   records on the manifest with ``phase_index`` set.
 * Per-phase manifest entries: ``correlation_phases`` summary list,
   per-phase ``CorrelationEntry`` rows, per-phase ``CorrelationAdjustment``
-  rows. ``MANIFEST_SCHEMA_VERSION`` bumped ``1.3 → 1.4``.
+  rows. Schema 1.4 adds these per-phase rows on ``MANIFEST_SCHEMA_VERSION``.
 * Cold-start interaction: an entity born inside a phase window sees
   that phase's factor from its first active period.
 * Determinism: same ``(config, seed)`` → byte-identical fact tables.
@@ -677,17 +677,17 @@ class TestPerPhasePSD:
 
 
 class TestManifestIntegration:
-    """Manifest carries per-phase entries and the new top-level summary."""
+    """Manifest carries per-phase entries and the top-level summary."""
 
     def test_schema_version_is_1_9(self):
-        # 0.6-M13 bumped 1.4 → 1.5 for ``source_entity_mappings``; 0.6-M18
-        # bumped 1.5 → 1.6 for ``parent_child_relations``; 0.6-M22 bumped
-        # 1.6 → 1.7 for the optional ``noise_config`` field; 0.6-M23
-        # bumped 1.7 → 1.8 for ``noise_family`` / ``degrees_of_freedom``
+        # Schema 1.5 added ``source_entity_mappings``; schema 1.6 added
+        # ``parent_child_relations``; schema 1.7 added
+        # the optional ``noise_config`` field; schema 1.8
+        # added ``noise_family`` / ``degrees_of_freedom``
         # on ``NoiseConfigInfo`` and broadened its emission criterion;
-        # 0.6-M24 bumped 1.8 → 1.9 for the additive ``target_metric``
+        # schema 1.9 added the ``target_metric``
         # field on ``TreatmentAssignment`` / ``TreatmentCohort``;
-        # the 1.9 → 1.10 bump added the ``seasonal_decomposition``
+        # schema 1.10 added the ``seasonal_decomposition``
         # snapshot plus per-pair OLS summary sections.
         assert MANIFEST_SCHEMA_VERSION >= "1.10"
 

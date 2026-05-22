@@ -1,6 +1,6 @@
-"""M117: entity expansion + Table.count sub-entity multiplier.
+"""Entity expansion + Table.count sub-entity multiplier.
 
-Mirrors the acceptance criteria in mission-117-entity-expansion.md. The
+Acceptance criteria for the entity-expansion surface. The
 core invariant under test: each segment with ``count: N`` produces N
 individual ``Entity(size=1)`` objects, and any sub-entity row multiplier
 travels via ``Table.count`` (default 1) — the two compose multiplicatively
@@ -18,13 +18,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plotsim import (
-    create,
-    create_from_yaml,
-    generate_tables,
-    load_config,
-    validate,
-)
+from plotsim import create, create_from_yaml, generate_tables, validate
+from plotsim.config import load_config
 from plotsim.config import (
     Column,
     Entity,
@@ -390,9 +385,9 @@ def test_multiplicative_size_times_count():
 
 
 def test_segment_count_column_translates_to_pool_source():
-    """The builder's ``segment.count`` column type now resolves to a
-    PoolSource — pre-M117 it was ``derived:size``, which after expansion
-    would have emitted 1 for every row."""
+    """The builder's ``segment.count`` column type resolves to a
+    PoolSource keyed by expanded entity name, so each row receives its
+    segment's original cohort size."""
     cfg = _silent_create_from_yaml(TEMPLATE_YAML)
     dim_company = next(t for t in cfg.tables if t.name == "dim_company")
     cohort_col = next(c for c in dim_company.columns if c.name == "cohort_size")
@@ -433,7 +428,7 @@ def test_segment_count_value_pool_carries_original_cohort_size():
         # Recover the segment from the entity name. Segment names contain
         # underscores (``promising_client``, ``steady_enterprise``), so a
         # naive ``rsplit('_', 1)[0]`` works because the suffix is always
-        # the 4-digit zero-padded index appended by the M117 expansion.
+        # the 4-digit zero-padded index appended by the entity-expansion step.
         prefix, _suffix = entity_name.rsplit("_", 1)
         assert (
             prefix in segment_counts

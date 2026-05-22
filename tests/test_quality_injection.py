@@ -1,6 +1,6 @@
-"""M107 Track B — post-generation quality injection.
+"""Post-generation quality injection.
 
-Tests cover the four layers the mission spec calls out:
+Tests cover the four layers of the quality-injection surface:
 
   1. **Config validation** — ``QualityConfig`` rejects bad targets (FK
      columns, period/date_key columns, dim/bridge tables, unknown
@@ -24,19 +24,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any, cast
 
 import pandas as pd
 import pytest
 import yaml
 from pydantic import ValidationError
 
-from plotsim import (
-    build_manifest,
-    generate_tables_with_state,
-    load_config,
-    validate_tables,
-    write_tables,
-)
+from plotsim import write_tables
+from plotsim.config import load_config
+from plotsim.manifest import build_manifest
+from plotsim.tables import generate_tables_with_state
+from plotsim.validation import validate_tables
 from plotsim.config import PlotsimConfig
 from plotsim.quality import apply_issues
 
@@ -51,7 +50,7 @@ SAAS_TEMPLATE = "plotsim/configs/sample_saas.yaml"
 
 def _saas_dict() -> dict:
     with open(SAAS_TEMPLATE, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return cast(dict[Any, Any], yaml.safe_load(f))
 
 
 def _add_issue(cfg: dict, issue: dict) -> dict:
@@ -489,8 +488,8 @@ def test_write_tables_writes_corrupted_data_and_clean_manifest_truth(tmp_path):
 
 
 def test_write_tables_no_quality_block_produces_baseline(tmp_path):
-    """Saas template without uncommenting the quality block writes
-    output identical to a pre-M107 baseline (clean fct_revenue)."""
+    """Saas template without uncommenting the quality block writes clean
+    fct_revenue, byte-identical across runs at the same seed."""
     cfg = load_config(SAAS_TEMPLATE)
     out_dir_a = tmp_path / "a"
     out_dir_b = tmp_path / "b"

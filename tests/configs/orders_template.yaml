@@ -2,7 +2,7 @@
 #  plotsim — Parent/child fact grain: orders + line items
 # ═══════════════════════════════════════════════════════
 #
-#  Demonstrates the 0.6-M18 parent/child fact pattern. Three
+#  Demonstrates the parent-child fact relations pattern. Three
 #  generated fact tables compose into a realistic
 #  order-header / order-detail star:
 #

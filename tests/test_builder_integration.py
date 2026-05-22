@@ -1,6 +1,6 @@
 """End-to-end integration tests for the builder.
 
-Mirrors the acceptance criteria in mission-115-builder.md ::Bare minimum::,
+Covers the builder acceptance surface across the ::Bare minimum::,
 ::Full template::, ::Post-generation quality assertions::, and ::Regression::
 sections. Each test runs the full pipeline:
 
@@ -317,7 +317,7 @@ def test_high_baseline_group_mean_exceeds_low_baseline_group_mean(saas_dataset):
     baseline mrr=mid. Baseline overrides should produce a clear top-vs-bottom
     separation in archetype-level mean MRR.
 
-    M117: post-expansion ``cfg.entities`` is one Entity per simulated company
+    Post-expansion ``cfg.entities`` is one Entity per simulated company
     (not one per cohort), so a company-level groupby would pick the two
     lowest individuals of 95 instead of the low-baseline cohorts. The test
     aggregates company means up to archetype by reading the dim_company
@@ -325,7 +325,7 @@ def test_high_baseline_group_mean_exceeds_low_baseline_group_mean(saas_dataset):
     ``build_dim_entity``'s contract), then takes top-2 vs bottom-2
     archetype means.
 
-    0.6-M19 Fix 8 note: the previous version of this test recomputed
+    Regression guard: an earlier version of this test recomputed
     PKs as ``c-001``..``c-095`` inline, which broke once ``dim_company``
     + ``evt_churn`` first-character collision auto-promoted dim_company's
     prefix from ``c`` to ``company``. Reading the dim's actual PK
@@ -346,9 +346,9 @@ def test_high_baseline_group_mean_exceeds_low_baseline_group_mean(saas_dataset):
     if n_high == 0:
         pytest.skip("template has no high-baseline cohorts")
 
-    # Read PKs from dim_company directly — robust to the M19 Fix 8
-    # auto-disambiguation that promotes colliding first-character
-    # prefixes to full stripped names. SCD2 may produce multiple rows
+    # Read PKs from dim_company directly — robust to the
+    # first-character-collision auto-disambiguation that promotes colliding
+    # first-character prefixes to full stripped names. SCD2 may produce multiple rows
     # per entity; drop_duplicates collapses to one PK per entity in
     # build_dim_entity's config-order convention.
     company_pks = dim_company["company_id"].drop_duplicates().tolist()
@@ -381,25 +381,27 @@ def test_plotsim_top_level_create_re_export_exists():
 
     assert hasattr(plotsim, "create")
     assert hasattr(plotsim, "create_from_yaml")
-    # The mission's __init__.py annotation lists both. Verify __all__.
+    # The package __init__.py annotation lists both. Verify __all__.
     assert "create" in plotsim.__all__
     assert "create_from_yaml" in plotsim.__all__
 
 
-def test_existing_engine_imports_still_work():
-    """Adding the builder must not break the existing `from plotsim import ...`
-    surface."""
+def test_engine_imports_resolve_via_their_home_modules():
+    """The public surface keeps workflow entry points on ``plotsim`` and
+    publishes engine types via their home modules — ``plotsim.config``
+    for ``PlotsimConfig`` / ``load_config``, ``plotsim.manifest`` for
+    ``ManifestSchema``, ``plotsim.validation`` for ``validate_tables``."""
     import plotsim
+    from plotsim.config import PlotsimConfig, load_config
+    from plotsim.manifest import ManifestSchema
+    from plotsim.validation import validate_tables
 
-    for name in (
-        "PlotsimConfig",
-        "load_config",
-        "generate_tables",
-        "validate",
-        "write_tables",
-        "ManifestSchema",
-    ):
-        assert hasattr(plotsim, name), f"existing surface missing: {name}"
+    for name in ("generate_tables", "validate", "write_tables", "run"):
+        assert hasattr(plotsim, name), f"workflow surface missing: {name}"
+    assert PlotsimConfig is not None
+    assert callable(load_config)
+    assert ManifestSchema is not None
+    assert callable(validate_tables)
 
 
 # ── Regression: bundled engine templates still load and validate ───────────
@@ -417,13 +419,13 @@ def test_existing_engine_imports_still_work():
 )
 def test_bundled_engine_templates_still_load(template):
     """The five bundled templates must continue to load through the engine
-    path (load_config, not the new builder). Mission-115 must not regress
+    path (load_config, not the builder). The builder surface must not regress
     them."""
-    from plotsim import load_config
+    from plotsim.config import load_config
 
     path = REPO_ROOT / "plotsim" / "configs" / template
     if not path.exists():
-        pytest.skip(f"{template} not present (M112 deletion)")
+        pytest.skip(f"{template} not present")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         cfg = load_config(str(path))

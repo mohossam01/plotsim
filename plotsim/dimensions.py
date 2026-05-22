@@ -20,7 +20,7 @@ What it does:
                             (The schema enum has no ``per_subentity`` grain
                             yet; we route on grain == "variable" + type ==
                             "dim" + presence of an FK to a per_entity dim.
-                            Mission 005 completion report flags this.)
+                            this is a known schema gap.)
       * dim_<reference>   — small lookup tables (plans, departments…). Row
                             count is driven by static CSV values; the longest
                             static-valued column wins.
@@ -36,7 +36,7 @@ Input:
 
 Output:
     dict mapping table name → pandas.DataFrame. Build order is internal;
-    Mission 006 calls ``build_all_dimensions`` once.
+    The orchestrator calls ``build_all_dimensions`` once per generation.
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def _make_ids(
 
     ``explicit_prefix`` overrides the first-char default — used by the
     orchestrator to thread ``PlotsimConfig.pk_prefix_for(table_name)``
-    so two tables with the same first character (M19 Fix 8) emit
+    so two tables with the same first character emit
     distinguishable PKs.
     """
     prefix = _id_prefix(table_name, explicit=explicit_prefix)
@@ -210,7 +210,7 @@ def _assign_geo_bundles(
 
 # Extended providers that fill gaps in stock Faker. The sample SaaS YAML
 # reaches for ``faker.industry`` and ``faker.year`` — neither is a core Faker
-# method. Rather than mutate the sample configs (out of M005 scope), we keep a
+# method. Rather than mutate the sample configs, we keep a
 # tiny shim here. Lookup order in ``_call_faker`` is: extended provider first,
 # then stock Faker's getattr.
 _EXTENDED_PROVIDERS = {
@@ -234,7 +234,7 @@ _EXTENDED_PROVIDERS = {
 }
 
 
-# SEC-04: explicit allowlist of Faker methods the engine will dispatch to.
+# Explicit allowlist of Faker methods the engine will dispatch to.
 # Generated from the set needed by the five bundled templates plus the most
 # common portfolio/persona/geo/date/text/net fakers. Anything outside this
 # list is rejected with a clear error pointing the user at the contribution
@@ -312,7 +312,7 @@ ALLOWED_FAKER_METHODS: frozenset[str] = frozenset(
     }
 )
 
-# SEC-04: defense-in-depth denylist. Methods here are rejected even if a
+# Defense-in-depth denylist. Methods here are rejected even if a
 # future change pulls them into the allowlist, because they either mutate
 # Faker's RNG state (breaking determinism), dispatch dynamically to bypass
 # the allowlist, or amplify memory by orders of magnitude per row.
@@ -332,7 +332,7 @@ DENIED_FAKER_METHODS: frozenset[str] = frozenset(
     }
 )
 
-# SEC-04: cap on length-like kwarg values. 4096 is generous for sentences,
+# Cap on length-like kwarg values. 4096 is generous for sentences,
 # paragraphs, and random element counts; anything larger is almost certainly
 # an amplification attempt (``binary:length:1_000_000_000`` style).
 _FAKER_KWARG_LENGTH_CAP = 4096
@@ -437,7 +437,7 @@ def _call_faker(
     if not method:
         raise ValueError("faker method name cannot be empty")
     kwargs = kwargs or {}
-    # SEC-04: allowlist+denylist guard runs before any dispatch so attacker-
+    # Allowlist+denylist guard runs before any dispatch so attacker-
     # controlled method names (``seed_instance``, ``format``, ``binary``)
     # never reach ``getattr`` / the extended-providers table.
     _check_faker_method_allowed(method)
@@ -561,7 +561,7 @@ def _column_value_for_entity(
 ) -> Any:
     """Resolve one cell on a per_entity dim row.
 
-    M127b: dispatch handlers live in the shared ``COLUMN_DISPATCH``
+    Dispatch handlers live in the shared ``COLUMN_DISPATCH``
     registry so adding a new source type for per_entity dims is a
     single ``register(...)`` call below.
 
@@ -632,7 +632,7 @@ def _per_entity_fk(parsed: FKSource, ctx: dict):
 
 
 def _per_entity_scd2(parsed: SCDType2Source, ctx: dict):
-    # M106: SCD label cells are populated by ``tables.expand_scd_dims``,
+    # SCD Type 2 label cells are populated by ``tables.expand_scd_dims``,
     # which has the per-entity trajectory and the SCDType2Config's
     # thresholds/labels. Emit a None placeholder here so the per-entity
     # initial dim row carries the column slot; the expansion step
@@ -641,7 +641,7 @@ def _per_entity_scd2(parsed: SCDType2Source, ctx: dict):
 
 
 def _per_entity_pool(parsed: PoolSource, ctx: dict):
-    # M114: per-entity value pool. ``Column._pool_pairing`` and
+    # Per-entity value pool. ``Column._pool_pairing`` and
     # ``validate_value_pool_coverage`` already guarantee value_pool is
     # set and contains an entry for this entity. Sample one value via
     # the caller-supplied RNG so determinism is preserved under the
@@ -675,7 +675,7 @@ def _per_entity_unsupported(parsed: Any, ctx: dict):
     )
 
 
-# 0.6-M14c: nested column type cell builder. Generates a Python dict
+# Nested column type cell builder. Generates a Python dict
 # (struct) or list (array) per cell from a seeded RNG. Each
 # field/element value is drawn independently from a primitive-type
 # generator below; one cell consumes ``len(nested_schema)`` (struct)
@@ -875,10 +875,10 @@ def build_dim_entity(
     """Build a per_entity dim: one row per Entity, static attributes from Faker/derived.
 
     ``pk_prefix`` overrides the first-char default for the sequential
-    PK column (0.6-M19 Fix 8). The orchestrator threads
+    PK column. The orchestrator threads
     ``PlotsimConfig.pk_prefix_for(table_config.name)``; programmatic
-    callers can leave it ``None`` to keep the pre-M19 behavior on
-    non-colliding configs.
+    callers can leave it ``None`` to keep the first-character default
+    on non-colliding configs.
     """
     fake = _make_faker(rng, locale)
     ids = _make_ids(table_config.name, len(entities), explicit_prefix=pk_prefix)
@@ -945,7 +945,7 @@ def build_dim_subentity(
     explicitly via ``local_fk_column`` / ``parent_pk_column``.
 
     ``pk_prefix`` overrides the first-char default for the sequential
-    PK column (0.6-M19 Fix 8) — same semantic as ``build_dim_entity``.
+    PK column — same semantic as ``build_dim_entity``.
     """
     if len(entities) != len(dim_entity):
         raise ValueError(
@@ -973,7 +973,7 @@ def build_dim_subentity(
         parent_pk_column = parsed.column
 
     fake = _make_faker(rng, locale)
-    # M117: per-parent row count is ``entity.size * table_config.count``.
+    # Per-parent row count is ``entity.size * table_config.count``.
     # Engine-direct configs (Entity.size=N, Table.count=1) resolve to N×1=N;
     # builder configs (Entity.size=1, Table.count=K) resolve to 1×K=K. The
     # multiplication handles both paths without branching.
@@ -1241,7 +1241,7 @@ def _is_subentity_table(table: Table, per_entity_names: set[str]) -> bool:
 
 
 def _per_entity_pk_column(table: Table) -> str:
-    """0.6-M13: locate the canonical PK column on a per_entity dim.
+    """Locate the canonical PK column on a per_entity dim.
 
     ``Table.primary_key`` is the canonical source — it's a string for
     single-column PKs (every per_entity dim that exists in the wild) and
@@ -1280,7 +1280,7 @@ def _emit_per_source_dims(
     dims: dict[str, pd.DataFrame],
     rng: np.random.Generator,
 ) -> None:
-    """0.6-M13: write per-source drifted copies of every per_entity dim into ``dims``.
+    """Write per-source drifted copies of every per_entity dim into ``dims``.
 
     For each ``SourceDeclaration`` (in config declaration order):
       1. Draw one seed integer off ``rng`` and instantiate a per-source RNG.
@@ -1388,7 +1388,7 @@ def build_all_dimensions(
         1. dim_date             (no deps)
         2. reference dims       (no deps)
         3. per_entity dims      (FK-backfilled from reference dims)
-        3b. per-source dims     (0.6-M13; drift overlay on per_entity dims)
+        3b. per-source dims     (drift overlay on per_entity dims)
         4. sub-entity dims      (FK to per_entity dim)
 
     Step 3b runs only when ``config.multi_source`` is set. It does NOT
@@ -1438,7 +1438,7 @@ def build_all_dimensions(
                 entities=list(config.entities),
             )
 
-    # 3b. 0.6-M13: per-source drifted copies of per_entity dims.
+    # 3b. per-source drifted copies of per_entity dims.
     _emit_per_source_dims(config, dims, rng)
 
     # 4. sub-entity dims.

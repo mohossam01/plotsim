@@ -20,7 +20,7 @@ config = create(
     seed=1729,  # determinism
     noise="perfectly_clean",  # also: slightly_messy, realistic, dirty
     # locale=["en_US", "en_GB"],                # multi-locale faker mix
-    # 0.6-M15: opt-in denormalization (M14a) — see ``saas_template.yaml``
+    # Opt-in denormalization — see ``saas_template.yaml``
     # for the rationale. Each fact is left-joined with its FK'd dims;
     # ``<fct>_wide.csv`` is emitted alongside the normalized output.
     output={"denormalized": True},
@@ -260,7 +260,7 @@ config = create(
             "trigger": "proportional",
             "driver": "engagement",
             "scale": 5,
-            # 0.6-M15: log-file writer (M14b) demonstrated on the login
+            # Log-file companion writer demonstrated on the login
             # event stream — see ``saas_template.yaml`` for parsing
             # exercises that join the .log file back to the CSV.
             "log_format": "{event_ts} INFO user={user_id} company={company_id} action=login",
@@ -288,7 +288,7 @@ config = create(
             ],
         },
     ],
-    # 0.6-M15: data-quality issues for Data Quality Testing (DE L25)
+    # Data-quality issues for Data Quality Testing (DE L25)
     # and Data Cleaning (DE L15). Manifest records every injection so
     # students can score detectors against ground truth. Issue
     # placement is on event tables here (not facts) — see

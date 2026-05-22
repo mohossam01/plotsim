@@ -1,4 +1,4 @@
-"""Tests for plotsim.config — Mission 001 acceptance criteria."""
+"""Tests for plotsim.config schema validation and load behavior."""
 
 from __future__ import annotations
 
@@ -383,9 +383,9 @@ def test_correlation_references_unknown_metric():
 
 
 def test_non_psd_correlation_projects_at_load():
-    # M111: the classic 3-cycle (A↔B=0.9, A↔C=0.9, B↔C=-0.9) breaks the
-    # triangle inequality and is not PD. Pre-M111 (FIX-F04) this raised
-    # a pydantic ValidationError at load. M111 replaces the raise with
+    # The classic 3-cycle (A↔B=0.9, A↔C=0.9, B↔C=-0.9) breaks the
+    # triangle inequality and is not PD. The load-time validator runs Higham
+    # nearest-PD projection: it emits a UserWarning listing every adjusted pair,
     # Higham nearest-PD projection: the validator emits a UserWarning
     # listing every adjusted pair, stashes the adjustments on
     # ``config._correlation_adjustments``, and returns a valid config.
@@ -424,9 +424,9 @@ def test_non_psd_correlation_projects_at_load():
 
 
 def test_valid_psd_correlation_loads():
-    # FIX-F04 boundary: a PSD correlation matrix passes load as before.
+    # A PSD correlation matrix passes load cleanly.
     # The shipped saas template's correlations satisfy PSD (see 007a in
-    # SEQUENCE.md).
+    # the bundled saas template).
     c = load_config(SAAS_YAML)
     assert isinstance(c, PlotsimConfig)
     assert c.correlations
@@ -588,7 +588,7 @@ def test_table_primary_key_cols_property():
     assert t_composite.primary_key_cols == ["a", "b"]
 
 
-# --- Mission 001a: parse_source returns typed objects ---
+# --- parse_source returns typed objects ---
 
 
 def test_parse_source_pk():
@@ -608,12 +608,12 @@ def test_parse_source_generated_non_faker():
 
 
 def test_parse_source_generated_faker_unparameterized():
-    # FIX-05: bare faker providers parse as FakerSource with empty kwargs.
+    # Bare faker providers parse as FakerSource with empty kwargs.
     assert parse_source("generated:faker.company") == FakerSource(method="company", kwargs={})
 
 
 def test_parse_source_generated_faker_parameterized():
-    # FIX-05 / MF-2: kwargs are parsed out of the colon-delimited grammar.
+    # Kwargs are parsed out of the colon-delimited grammar.
     parsed = parse_source("generated:faker.date_between:start_date:2020-01-01:end_date:2024-12-31")
     assert parsed == FakerSource(
         method="date_between",
@@ -653,7 +653,7 @@ def test_parse_source_lag():
     assert parse_source("lag:engagement:periods:2") == LagSource(metric="engagement", periods=2)
 
 
-# --- Mission 001a: parse_source rejects malformed inputs ---
+# --- parse_source rejects malformed inputs ---
 
 
 def test_parse_source_unknown_prefix():
@@ -722,7 +722,7 @@ def test_parse_source_lag_periods_min_one():
         parse_source("lag:engagement:periods:0")
 
 
-# --- Mission 001a: new column source types accepted in Column validator ---
+# --- new column source types accepted in Column validator ---
 
 
 def test_column_accepts_threshold_source():
@@ -779,7 +779,7 @@ def test_lag_source_unknown_metric_rejected():
     assert "ghost" in str(exc.value)
 
 
-# --- Mission 001a: Table.row_count_source ---
+# --- Table.row_count_source ---
 
 
 def _event_table(**overrides):
@@ -844,7 +844,7 @@ def test_row_count_source_optional():
     PlotsimConfig(**raw)  # no row_count_source — fine
 
 
-# --- Mission 001a: causal_lag on metrics ---
+# --- causal_lag on metrics ---
 
 
 def _metric(name: str, **overrides) -> dict:
@@ -928,7 +928,7 @@ def test_causal_lag_periods_must_be_positive():
         PlotsimConfig(**raw)
 
 
-# --- Mission 001a: stages top-level section ---
+# --- stages top-level section ---
 
 
 def _valid_stages() -> dict:
@@ -1047,7 +1047,7 @@ def test_stages_threshold_out_of_range_rejected():
         PlotsimConfig(**raw)
 
 
-# --- Mission 001a: sample configs still load (backwards compat + new fields) ---
+# --- sample configs still load (backwards compat + new fields) ---
 
 
 def test_saas_sample_loads_new_fields():
@@ -1108,11 +1108,11 @@ def test_hr_sample_roundtrip_preserves_new_fields():
     assert c1 == c2
 
 
-# --- FIX-03 acceptance: Column.pii_note schema field + README PII section ----
+# --- Column.pii_note schema field + README PII section ----
 
 
 def test_pii_note_field_accepted_in_config():
-    """FIX-03 / SF-4: Column accepts an optional pii_note metadata string and
+    """Column accepts an optional pii_note metadata string and
     preserves it through load/dump round-trip."""
     data = _minimal_valid()
     data["tables"][0]["columns"].append(
@@ -1141,11 +1141,11 @@ def test_pii_note_defaults_to_none_when_omitted():
             assert col.pii_note is None
 
 
-# --- FIX-04 acceptance: Column.distribution + Entity.cross_dim_fks schema ----
+# --- Column.distribution + Entity.cross_dim_fks schema ----
 
 
 def test_column_distribution_string_uniform_normalizes():
-    """FIX-04: bare string 'uniform' coerces to FKDistribution(weights=None)."""
+    """Bare string 'uniform' coerces to FKDistribution(weights=None)."""
     from plotsim.config import Column, FKDistribution
 
     col = Column(
@@ -1159,7 +1159,7 @@ def test_column_distribution_string_uniform_normalizes():
 
 
 def test_column_distribution_weighted_loads():
-    """FIX-04: weighted distribution preserves keys and values."""
+    """Weighted distribution preserves keys and values."""
     from plotsim.config import Column
 
     col = Column(
@@ -1177,7 +1177,7 @@ def test_column_distribution_weighted_loads():
 
 
 def test_column_distribution_unknown_string_rejected():
-    """FIX-04: any string other than 'uniform' is invalid."""
+    """Any string other than 'uniform' is invalid."""
     from plotsim.config import Column
 
     with pytest.raises(ValidationError):
@@ -1190,7 +1190,7 @@ def test_column_distribution_unknown_string_rejected():
 
 
 def test_fk_distribution_negative_weight_rejected():
-    """FIX-04: weights must be non-negative."""
+    """Weights must be non-negative."""
     from plotsim.config import FKDistribution
 
     with pytest.raises(ValidationError):
@@ -1198,7 +1198,7 @@ def test_fk_distribution_negative_weight_rejected():
 
 
 def test_fk_distribution_zero_sum_weights_rejected():
-    """FIX-04: weights must sum to a positive value."""
+    """Weights must sum to a positive value."""
     from plotsim.config import FKDistribution
 
     with pytest.raises(ValidationError):
@@ -1206,7 +1206,7 @@ def test_fk_distribution_zero_sum_weights_rejected():
 
 
 def test_entity_cross_dim_fks_defaults_empty():
-    """FIX-04: Entity.cross_dim_fks defaults to {} so existing configs load."""
+    """Entity.cross_dim_fks defaults to {} so existing configs load."""
     from plotsim.config import Entity
 
     e = Entity(name="x", archetype="a", size=1)
@@ -1214,7 +1214,7 @@ def test_entity_cross_dim_fks_defaults_empty():
 
 
 def test_entity_cross_dim_fks_accepts_mapping():
-    """FIX-04: per-cohort FK pinning round-trips."""
+    """Per-cohort FK pinning round-trips."""
     from plotsim.config import Entity
 
     e = Entity(
@@ -1227,7 +1227,7 @@ def test_entity_cross_dim_fks_accepts_mapping():
 
 
 def test_column_distribution_roundtrip_through_yaml():
-    """FIX-04: distribution and pii_note both survive dump_config round-trip."""
+    """Distribution and pii_note both survive dump_config round-trip."""
     data = _minimal_valid()
     data["tables"][0]["columns"].append(
         {
@@ -1245,7 +1245,7 @@ def test_column_distribution_roundtrip_through_yaml():
     assert plan_col.distribution.weights == {"a": 0.7, "b": 0.3}
 
 
-# --- FIX-05 acceptance: locale + allow_outside_window ------------------------
+# --- locale + allow_outside_window ------------------------
 
 
 def test_locale_defaults_to_en_us():
@@ -1306,7 +1306,7 @@ def test_parameterized_faker_rejects_odd_param_list():
         parse_source("generated:faker.date_between:start_date")
 
 
-# --- FIX-06 acceptance: StageSequence.downgrade_delay ------------------------
+# --- StageSequence.downgrade_delay ------------------------
 
 
 def test_downgrade_delay_defaults_to_none():
@@ -1368,9 +1368,9 @@ def test_downgrade_delay_rejects_zero_and_negative():
         )
 
 
-# --- SEC-02: Table.name / Column.name identifier validator -------------------
+# --- Table.name / Column.name identifier validator -------------------
 
-from plotsim.config import Column as _Col  # local alias for the SEC-02 block
+from plotsim.config import Column as _Col  # local alias for the identifier-validator block
 
 
 def test_column_name_rejects_parent_traversal():
@@ -1454,7 +1454,7 @@ def test_table_name_accepts_standard_identifier():
 
 
 def test_all_bundled_templates_pass_name_validation():
-    """SEC-02: the five shipped templates must continue to validate cleanly
+    """The five shipped templates must continue to validate cleanly
     after the identifier regex lands — no table or column name needed a rename.
     """
     import warnings as _w
@@ -1467,7 +1467,7 @@ def test_all_bundled_templates_pass_name_validation():
             load_config(path)
 
 
-# --- Category B Layer 1: per-field bounds ------------------------------------
+# --- per-field bounds ------------------------------------
 
 from plotsim.config import (
     Archetype,
@@ -1510,7 +1510,7 @@ def test_noise_gaussian_sigma_above_limit_fails():
 
 
 def test_causal_lag_periods_at_limit_passes():
-    # F10 (M102): field-level cap moved from le=120 to le=10_000.
+    # The field-level cap is le=10_000.
     # The authoritative per-granularity cap is enforced at the
     # PlotsimConfig level (covered by tests/test_lag_period_cap.py).
     # Direct CausalLag construction still catches obvious garbage
@@ -1522,10 +1522,10 @@ def test_causal_lag_periods_at_limit_passes():
 
 
 def test_causal_lag_periods_above_limit_fails():
-    # F10 (M102): bumped from 121 to 10_001 to match the new
-    # field-level sanity cap. The previous 121 boundary moved to
-    # the per-granularity model-level cap on PlotsimConfig (verified
+    # 10_001 is one over the field-level sanity cap. The previous 121 boundary
+    # corresponds to the per-granularity model-level cap on PlotsimConfig (verified
     # by tests/test_lag_period_cap.py::test_above_cap_rejected).
+
     with pytest.raises(ValidationError, match="lag_periods"):
         CausalLag(driver="x", lag_periods=10_001)
 
@@ -1554,7 +1554,7 @@ def test_downgrade_delay_above_limit_fails():
         )
 
 
-# --- Layer 1: list-length bounds ---------------------------------------------
+# --- list-length bounds ---------------------------------------------
 
 
 def _bulk_metric(i: int) -> dict:
@@ -1619,7 +1619,7 @@ def test_entities_list_at_limit_passes():
 
 
 def test_entities_list_above_limit_fails():
-    # M117: cap raised from 100 → 100,000 to accommodate per-segment
+    # The cap is 100,000 to accommodate per-segment
     # expansion in the builder path. The Pydantic length check fires
     # before the cell-count gate, so this test never materialises a
     # generation envelope — only the list length matters.
@@ -1630,9 +1630,9 @@ def test_entities_list_above_limit_fails():
 
 
 def test_empty_entities_rejected():
-    # R-05 / FIX-F05: an empty entities list is almost certainly a config
-    # typo and previously produced zero-row fact tables silently. The field
-    # now carries min_length=1 so this raises at load time like every other
+    # An empty entities list is almost certainly a config
+    # typo. The field
+    # carries min_length=1 so this raises at load time like every other
     # structural defect.
     raw = _minimal_valid()
     raw["entities"] = []
@@ -1676,7 +1676,7 @@ def test_tables_list_above_limit_fails():
 
 
 def test_r09_redundant_zero_correlation_warns():
-    """R-09 / F-01: an explicit ``coefficient: 0.0`` entry emits
+    """An explicit ``coefficient: 0.0`` entry emits
     ``RedundantCorrelationWarning`` but load still succeeds — unlisted pairs
     are already zero by default, so the entry is a no-op. We warn instead of
     rejecting because the entry remains structurally valid and rejecting a
@@ -1815,7 +1815,7 @@ def test_stage_sequence_above_limit_fails():
         StageSequence(field="m1", sequence=stages)
 
 
-# --- Layer 1: TimeWindow span + total entity size ----------------------------
+# --- TimeWindow span + total entity size ----------------------------
 
 
 def test_time_window_monthly_at_limit_passes():
@@ -1877,8 +1877,8 @@ def test_total_entity_size_above_limit_fails():
 
 
 def test_all_bundled_templates_pass_layer1_bounds():
-    # The five shipped templates were audited against every Layer 1 bound
-    # before the cap landed. Regression test that they keep loading cleanly.
+    # The five shipped templates were audited against every per-field bound
+    # in this section. Regression test that they keep loading cleanly.
     import warnings as _w
 
     configs_dir = ROOT / "plotsim" / "configs"
@@ -1888,7 +1888,7 @@ def test_all_bundled_templates_pass_layer1_bounds():
             load_config(configs_dir / f"sample_{stem}.yaml")
 
 
-# --- Category B Layer 2: config-time estimator -------------------------------
+# --- config-time estimator -------------------------------
 
 
 def _cells(n_entities_total: int, n_periods: int, raw: "dict | None" = None) -> dict:
@@ -2090,7 +2090,7 @@ def test_estimator_hard_ceiling_rejects_even_with_opt_in(monkeypatch):
         PlotsimConfig(**raw)
 
 
-# ── 0.6-M7: output.cell_budget config field ────────────────────────────────
+# ── output.cell_budget config field ────────────────────────────────
 
 
 def test_cell_budget_config_field_overrides_default(capsys):
@@ -2136,7 +2136,7 @@ def test_cell_budget_config_field_takes_precedence_over_env(monkeypatch, capsys)
 
 
 def test_cell_budget_config_field_none_falls_through_to_env(monkeypatch, capsys):
-    # Field omitted → env var still wins. Pre-M7 behavior must be preserved.
+    # Field omitted → env var still wins. The env-var fallback path is the default.
     monkeypatch.setenv("PLOTSIM_CELL_BUDGET", "5000000")
     raw = _cells(n_entities_total=21_000, n_periods=100)
     # No raw["output"]["cell_budget"] set → field defaults to None.

@@ -2,7 +2,7 @@
 #  plotsim — CRM + billing overlap (multi-source mode demo)
 # ═══════════════════════════════════════════════════════
 #
-#  Showcase template for the multi-source / overlap mode (0.6-M13).
+#  Showcase template for the multi-source / overlap mode.
 #
 #  Two upstream systems describe the same 20 customer accounts:
 #

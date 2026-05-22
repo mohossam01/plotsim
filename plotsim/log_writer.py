@@ -112,7 +112,7 @@ def _resolve_log_path(output_dir: Path, table: Table) -> Path:
     """Compute the on-disk path for an event-table log.
 
     Uses ``Table.log_filename`` verbatim when set; otherwise defaults
-    to ``<table_name>.log``. SEC-02 sandbox check (path resolves
+    to ``<table_name>.log``. The sandbox check (path resolves
     inside ``output_dir``) mirrors ``write_single_table`` — the
     ``log_filename`` field is user-controlled string input and could
     embed ``..`` or absolute paths.

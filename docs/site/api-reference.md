@@ -7,38 +7,80 @@
 > [`manifest-reference.md`](./manifest-reference.md) for the ground-truth
 > sidecar.
 >
-> Tutorial walkthroughs live in [Tutorials](./tutorial-notebooks/getting_started.ipynb).
+> User-guide walkthroughs live in the [User guide](./user-guide/getting-started.md).
+
+---
+
+## Public surface
+
+plotsim has four public namespaces. Anything else is internal
+implementation detail and may change without notice between releases.
+
+- **`plotsim`** — workflow functions. Single import for most users.
+- **`plotsim.types`** — typed objects for annotations and `model_copy`
+  mutations.
+- **`plotsim.debug`** — cell-lineage tracing tools.
+- **`plotsim.manifest`** — typed manifest sub-fields for strict-typed
+  consumers.
+
+Each namespace's `__all__`:
+
+```text
+plotsim:         create, create_from_yaml, list_templates, load_template,
+                 run, generate_tables, validate, write_tables,
+                 write_single_table, write_config_copy,
+                 write_validation_report, __version__
+
+plotsim.types:   EntityFeaturesConfig, EntityOverrides, HoldoutConfig,
+                 NoiseConfig, OutputConfig, PlotsimConfig,
+                 ManifestSchema, ValidationReport
+
+plotsim.debug:   TraceResult, trace_metric_cell, EntityNotFound,
+                 PeriodOutOfRange, MetricNotFound
+
+plotsim.manifest: MANIFEST_FILENAME, MANIFEST_SCHEMA_VERSION,
+                  BridgeAssociationRecord, BridgeInfo, ActiveWindow,
+                  CausalEdge, CorrelationAdjustment,
+                  CorrelationCompensation, CorrelationEntry,
+                  EntityArchetypeAssignment, GPKernelFit,
+                  TreatmentAssignment, TreatmentCohort, EventFiring,
+                  HoldoutInfo, ManifestSchema, NoiseConfigInfo,
+                  OutlierInjection, ParentChildRelation,
+                  QualityInjection, RegressionPair, SCDEvent,
+                  SeasonalDecomposition, SourceEntityMapping,
+                  TrajectorySample, VariancePartition, build_manifest,
+                  config_sha256, write_manifest
+```
 
 ---
 
 ## Quick map
 
-| Function | Module | What it does |
+| Function | Namespace | What it does |
 |---|---|---|
 | [`create`](#create) | `plotsim` | Build a config from Python kwargs |
 | [`create_from_yaml`](#create_from_yaml) | `plotsim` | Build a config from a YAML file |
 | [`list_templates`](#list_templates) | `plotsim` | Names of bundled builder templates |
 | [`load_template`](#load_template) | `plotsim` | Load a bundled template by name |
+| [`run`](#run) | `plotsim` | Generate, validate, build manifest, and write — single call |
 | [`generate_tables`](#generate_tables) | `plotsim` | Generate every dim/fact/event/bridge table |
-| [`generate_tables_with_state`](#generate_tables_with_state) | `plotsim` | Same, plus the trajectory tape |
 | [`validate`](#validate) | `plotsim` | Run every post-generation check on tables |
 | [`write_tables`](#write_tables) | `plotsim` | Write tables, config copy, validation report, manifest |
 | [`write_single_table`](#write_single_table) | `plotsim` | Write one table on its own (helper used inside `write_tables`) |
 | [`write_config_copy`](#write_config_copy) | `plotsim` | Write the round-trip `config.yaml` (helper used inside `write_tables`) |
 | [`write_validation_report`](#write_validation_report) | `plotsim` | Write the human-readable validation report (helper used inside `write_tables`) |
-| [`build_manifest`](#build_manifest) | `plotsim` | Build the ground-truth manifest payload |
-| [`write_manifest`](#write_manifest) | `plotsim` | Write `manifest.json` to disk |
-| [`build_entity_features`](#build_entity_features) | `plotsim` | Flatten facts into one row per entity |
-| [`trace_metric_cell`](#trace_metric_cell) | `plotsim.inspect` | Reconstruct one cell's full pipeline path |
+| [`build_manifest`](#build_manifest) | `plotsim.manifest` | Build the ground-truth manifest payload |
+| [`write_manifest`](#write_manifest) | `plotsim.manifest` | Write `manifest.json` to disk |
+| [`trace_metric_cell`](#trace_metric_cell) | `plotsim.debug` | Reconstruct one cell's full pipeline path |
 
-Also exported from `plotsim` for engine-direct use:
-
-- **Configs / schemas** — `PlotsimConfig`, `ManifestConfig`, `ManifestSchema`, `GenerationState`, `ValidationReport`, `ValidationIssue`, `NarrativeConfig`.
-- **Column source markers** — `NarrativeSource`, `TextBucketSource`, `PoolSource` (paired with the `narrative` / `text_bucket` / `pool` column types).
-- **Manifest sub-models** — `EntityArchetypeAssignment`, `ActiveWindow`, `TreatmentAssignment`, `TreatmentCohort`, `TrajectorySample`, `EventFiring`.
-- **Noise presets** — `NOISE_PRESETS`, `PERFECTLY_CLEAN`, `SLIGHTLY_MESSY`, `REALISTIC`, `DIRTY`.
-- **Warnings** — `SurrogateKeyWarning`.
-- **YAML helpers** — `load_config`, `dump_config`.
+Two engine-internal helpers are also documented below, since advanced
+workflows reach for them directly:
+[`generate_tables_with_state`](#generate_tables_with_state) (one stop
+before `plotsim.run`'s manifest call) and
+[`build_entity_features`](#build_entity_features) (called automatically
+by [`write_tables`](#write_tables) when `entity_features.enabled=True`).
+Both live at `plotsim.<module>` and may change between releases — prefer
+the public surface above whenever you can.
 
 ---
 
@@ -174,6 +216,55 @@ write_tables(tables, cfg)
 
 ---
 
+## `run`
+
+Generate, validate, build manifest, and write — the single-call pipeline.
+
+```python
+def run(
+    config: PlotsimConfig,
+    output_dir: str | Path | None = None,
+    *,
+    seed: int | None = None,
+    strict: bool = False,
+) -> Path
+```
+
+Mirrors the `plotsim run` CLI exactly. Resolves the seed (argument →
+`config.seed` fallback), runs [`generate_tables`](#generate_tables) +
+[`validate`](#validate), builds the manifest when
+`config.manifest.include` is True, and writes everything via
+[`write_tables`](#write_tables). Returns the resolved output directory
+path.
+
+**Parameters**
+
+| Parameter | Description |
+|---|---|
+| `config` | The config to generate from. |
+| `output_dir` | Target directory. When `None`, uses `config.output.directory`. |
+| `seed` | Override for `config.seed`. `None` reuses the config seed. |
+| `strict` | When True, raise `ValueError` if validation reports any errors before writing. Mirrors the CLI's `--strict` flag. |
+
+**Returns** — the resolved output directory path.
+
+**Raises**
+
+- `ValueError` — `strict=True` and validation has errors.
+- `ValueError` — correlation matrix is not positive semi-definite.
+
+**Example**
+
+```python
+import plotsim
+
+cfg = plotsim.load_template("saas")
+out = plotsim.run(cfg, "./output")
+print(f"Wrote to {out}")
+```
+
+---
+
 ## `generate_tables`
 
 Run the full pipeline (dimensions → trajectories → facts → events → bridges).
@@ -221,6 +312,10 @@ print(tables["fct_engagement"].head())
 
 ## `generate_tables_with_state`
 
+> Internal — for typical use call [`run`](#run). The function lives at
+> `plotsim.tables.generate_tables_with_state` and may change between
+> releases.
+
 Same pipeline, plus the per-entity trajectory tape used during generation.
 
 ```python
@@ -251,7 +346,8 @@ is impossible in general; this function exposes them directly.
 **Example**
 
 ```python
-from plotsim import generate_tables_with_state, build_manifest
+from plotsim.tables import generate_tables_with_state  # engine-internal helper
+from plotsim.manifest import build_manifest
 
 tables, state = generate_tables_with_state(cfg)
 manifest = build_manifest(
@@ -334,7 +430,6 @@ def write_tables(
     report: ValidationReport | None = None,
     output_dir: str | Path | None = None,
     float_format: str = "%.4f",
-    base_dir: str | Path | None = None,
     generated_at: datetime.datetime | None = None,
     manifest: ManifestSchema | None = None,
 ) -> Path
@@ -347,10 +442,9 @@ def write_tables(
 | `tables` | The dict returned by [`generate_tables`](#generate_tables). |
 | `config` | The config used for generation. Drives column ordering, dtypes, output format, and quality / holdout / entity-features companion files. |
 | `report` | A pre-built `ValidationReport`. When `None`, the full check suite runs first. |
-| `output_dir` | Target directory. When `None`, uses `config.output.directory`. |
+| `output_dir` | Target directory. When `None`, uses `config.output.directory`. Accepts absolute paths and `..`-segment paths — the caller is trusted to pick a safe target. |
 | `float_format` | Format string for floats in CSV output. Default `"%.4f"`. |
-| `base_dir` | Sandbox root for hosted deployments. When set, the resolved target must live under it; absolute-path overrides and `..` traversal raise `ValueError`. |
-| `generated_at` | Wall-clock timestamp for the validation-report header. When `None`, the header carries a deterministic config-fingerprint identifier instead. |
+| `generated_at` | Wall-clock timestamp for the validation-report header. Set by `plotsim.run` and the CLI; when None (the two-step manual `generate_tables` + `write_tables` path), the header carries a deterministic config-fingerprint identifier instead. |
 | `manifest` | A pre-built `ManifestSchema`. Required when `config.entity_features.enabled` is True; otherwise optional. Written as `manifest.json` when `config.manifest.include` is True. |
 
 **What gets written**
@@ -384,15 +478,17 @@ are still written so you can inspect the broken data. Block on
 
 **Raises**
 
-- `ValueError` — `base_dir` violation, or `entity_features.enabled` is
-  True but `manifest` was not supplied.
+- `ValueError` — `entity_features.enabled` is True but `manifest` was
+  not supplied.
 - `ImportError` — `format: parquet` configured but `pyarrow` is not
   installed.
 
 **Example**
 
 ```python
-from plotsim import generate_tables_with_state, build_manifest, write_tables
+import plotsim
+from plotsim.tables import generate_tables_with_state  # engine-internal helper
+from plotsim.manifest import build_manifest
 
 tables, state = generate_tables_with_state(cfg)
 manifest = build_manifest(
@@ -400,9 +496,12 @@ manifest = build_manifest(
     scd_state=state.scd, bridge_state=state.bridges,
     entity_metrics=state.entity_metrics,
 )
-out = write_tables(tables, cfg, manifest=manifest)
+out = plotsim.write_tables(tables, cfg, manifest=manifest)
 print(f"Wrote to {out}")
 ```
+
+For the single-call workflow that runs all of the above for you, see
+[`run`](#run).
 
 ---
 
@@ -427,10 +526,10 @@ This is the low-level serialization helper for DataFrames. It uses `config.outpu
 **Example**
 
 ```python
-from plotsim.output import write_single_table
+import plotsim
 from pathlib import Path
 
-out_path = write_single_table("my_table", df, Path("output"), config)
+out_path = plotsim.write_single_table("my_table", df, Path("output"), config)
 ```
 
 ---
@@ -453,10 +552,10 @@ Dumps the `PlotsimConfig` out to `config.yaml` in the specified directory. This 
 **Example**
 
 ```python
-from plotsim.output import write_config_copy
+import plotsim
 from pathlib import Path
 
-out_path = write_config_copy(cfg, Path("output"))
+out_path = plotsim.write_config_copy(cfg, Path("output"))
 ```
 
 ---
@@ -481,10 +580,10 @@ Writes `validation_report.txt` containing the formatted output of `report`. The 
 **Example**
 
 ```python
-from plotsim.output import write_validation_report
+import plotsim
 from pathlib import Path
 
-out_path = write_validation_report(report, Path("output"), config=cfg)
+out_path = plotsim.write_validation_report(report, Path("output"), config=cfg)
 ```
 
 ---
@@ -534,7 +633,8 @@ No RNG, no clock, no filesystem.
 **Example**
 
 ```python
-from plotsim import generate_tables_with_state, build_manifest, write_manifest
+from plotsim.tables import generate_tables_with_state  # engine-internal helper
+from plotsim.manifest import build_manifest, write_manifest
 from pathlib import Path
 
 tables, state = generate_tables_with_state(cfg)
@@ -570,7 +670,8 @@ invoking the full `write_tables` pipeline. `write_tables` already calls
 **Example**
 
 ```python
-from plotsim import generate_tables_with_state, build_manifest, write_manifest
+from plotsim.tables import generate_tables_with_state  # engine-internal helper
+from plotsim.manifest import build_manifest, write_manifest
 from pathlib import Path
 
 tables, state = generate_tables_with_state(cfg)
@@ -582,6 +683,11 @@ write_manifest(manifest, Path("output"))
 ---
 
 ## `build_entity_features`
+
+> Internal — [`write_tables`](#write_tables) invokes this automatically
+> when `config.entity_features.enabled` is True. Direct callers use
+> `plotsim.entity_features.build_entity_features`, which may change
+> between releases.
 
 Aggregate temporal facts into a single one-row-per-entity DataFrame.
 
@@ -626,7 +732,7 @@ produces a byte-identical DataFrame every call.
 **Example**
 
 ```python
-from plotsim import build_entity_features
+from plotsim.entity_features import build_entity_features  # engine-internal helper
 
 features = build_entity_features(cfg, tables, manifest)
 features.head()
@@ -702,7 +808,7 @@ row. Key fields:
 
 ```python
 from plotsim import create
-from plotsim.inspect import trace_metric_cell
+from plotsim.debug import trace_metric_cell
 
 cfg = create(
     about="Subscription customers",

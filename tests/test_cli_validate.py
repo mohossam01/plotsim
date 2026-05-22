@@ -1,4 +1,4 @@
-"""Tests for ``plotsim validate`` / ``plotsim validate --config-only`` (Mission 104, Track B).
+"""Tests for ``plotsim validate`` / ``plotsim validate --config-only``.
 
 The acceptance contract:
   - both invocations load and validate the config without running the engine
@@ -18,6 +18,7 @@ import io
 import time
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -46,7 +47,10 @@ def _template_path(name: str) -> Path:
 
 
 def _load_template_dict(name: str) -> dict:
-    return yaml.safe_load(_template_path(name).read_text(encoding="utf-8"))
+    return cast(
+        dict[Any, Any],
+        yaml.safe_load(_template_path(name).read_text(encoding="utf-8")),
+    )
 
 
 def _write_yaml(target: Path, payload: dict) -> Path:
@@ -119,12 +123,12 @@ def test_validate_config_only_rejects_extra_field(tmp_path):
 
 
 def test_validate_config_only_accepts_non_psd_correlation_after_projection(tmp_path):
-    """Non-PD correlation matrix is auto-corrected via Higham projection at load (M111).
+    """Non-PD correlation matrix is auto-corrected via Higham nearest-PD projection at load.
 
-    Pre-M111 (FIX-F04) this triggered a hard ValueError → ``code == 1`` and
-    ``INVALID`` in output. Under M111 the load-time validator projects the
-    matrix to nearest-PD via Higham, emits a UserWarning listing the
-    adjusted pairs, and the CLI accepts the config.
+    The load-time validator projects the matrix to nearest-PD via the Higham
+    algorithm, emits a UserWarning listing the adjusted pairs, and the CLI
+    accepts the config. Regression guard: an earlier load path raised a hard
+    ValueError on non-PD correlation matrices and rejected the config.
     """
     payload = _load_template_dict("saas")
     # Triangle of mutually negative-1.0 correlations: classic non-PSD —

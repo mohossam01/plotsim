@@ -1,4 +1,4 @@
-"""M105 / Track A — manifest.json tests.
+"""manifest.json tests.
 
 Covers:
 
@@ -29,14 +29,10 @@ import numpy as np
 import pytest
 import yaml
 
-from plotsim import (
-    ManifestSchema,
-    SurrogateKeyWarning,
-    build_manifest,
-    generate_tables_with_state,
-    load_config,
-    write_tables,
-)
+from plotsim import write_tables
+from plotsim.config import SurrogateKeyWarning, load_config
+from plotsim.manifest import ManifestSchema, build_manifest
+from plotsim.tables import generate_tables_with_state
 from plotsim.manifest import MANIFEST_FILENAME, MANIFEST_SCHEMA_VERSION
 
 
@@ -362,28 +358,28 @@ def test_all_bundled_templates_produce_valid_manifest(template, tmp_path):
     assert {a.entity for a in loaded.archetype_assignments} == {e.name for e in cfg.entities}
 
 
-# --- 0.6-M5: causal_graph ---------------------------------------------------
+# --- Schema 1.1: causal_graph -----------------------------------------------
 
 
 def test_schema_version_bumped_to_1_9():
-    """0.6-M5 added causal_graph / correlations / outlier_injections (1.0 → 1.1).
-    0.6-M8a added per-entity ``active_window`` on EntityArchetypeAssignment
-    (1.1 → 1.2). 0.6-M8c added per-entity ``treatment`` and the top-level
-    ``treatment_cohorts`` list (1.2 → 1.3). 0.6-M11 added the top-level
+    """Schema 1.1 added causal_graph / correlations / outlier_injections.
+    Schema 1.2 added per-entity ``active_window`` on EntityArchetypeAssignment.
+    Schema 1.3 added per-entity ``treatment`` and the top-level
+    ``treatment_cohorts`` list. Schema 1.4 added the top-level
     ``correlation_phases`` summary list and the optional ``phase_index``
     field on ``CorrelationAdjustment`` / ``CorrelationCompensation`` /
-    ``CorrelationEntry`` (1.3 → 1.4). 0.6-M13 added the
-    ``source_entity_mappings`` list for the multi-source / overlap mode
-    (1.4 → 1.5). 0.6-M18 added the ``parent_child_relations`` list for
-    the parent/child fact grain (1.5 → 1.6). 0.6-M22 added the optional
-    ``noise_config`` field, populated only on heteroscedastic-noise runs
-    (1.6 → 1.7). 0.6-M23 extended ``NoiseConfigInfo`` with ``noise_family``
+    ``CorrelationEntry``. Schema 1.5 added the
+    ``source_entity_mappings`` list for the multi-source / overlap layout.
+    Schema 1.6 added the ``parent_child_relations`` list for
+    parent-child fact relations. Schema 1.7 added the optional
+    ``noise_config`` field, populated only on heteroscedastic-noise runs.
+    Schema 1.8 extended ``NoiseConfigInfo`` with ``noise_family``
     and ``degrees_of_freedom`` for heavy-tailed noise families and
-    broadened the emission criterion to cover non-default families
-    (1.7 → 1.8). 0.6-M24 added the optional ``target_metric`` field on
+    broadened the emission criterion to cover non-default families.
+    Schema 1.9 added the optional ``target_metric`` field on
     both per-entity ``TreatmentAssignment`` and per-cohort
-    ``TreatmentCohort`` records (1.8 → 1.9); ``None`` default preserves
-    byte-equivalence for pre-M24 configs modulo the version string.
+    ``TreatmentCohort`` records; ``None`` default preserves
+    byte-equivalence for configs lacking ``target_metric`` modulo the schema version string.
     Schema 1.10 added three additive sections — ``seasonal_decomposition``
     (always emitted with an empty sentinel on configs without
     seasonality), ``regression_pairs_global``, and
@@ -439,7 +435,7 @@ def test_causal_graph_empty_when_no_metric_has_lag():
     assert manifest.causal_graph == []
 
 
-# --- 0.6-M5: correlations ---------------------------------------------------
+# --- Schema 1.1: correlations -----------------------------------------------
 
 
 def test_correlations_one_entry_per_user_declared_pair(saas_run):
@@ -468,8 +464,8 @@ def test_correlations_projected_differs_from_requested_for_non_pd(saas_run):
     """saas correlation matrix is not PD — projected values must shift."""
     _cfg, _tables, _state, manifest, _target = saas_run
     deltas = [abs(entry.requested - entry.projected) for entry in manifest.correlations]
-    # Saas is the canonical non-PD config (also asserted by M111
-    # correlation_adjustments tests), so at least one pair must move.
+    # Saas is the canonical non-PD config (also asserted by the
+    # Higham nearest-PD projection's correlation_adjustments tests), so at least one pair must move.
     assert any(
         d > 1e-9 for d in deltas
     ), "saas matrix is not PD; expected at least one projected coefficient to shift"
@@ -493,7 +489,7 @@ def test_correlations_empty_when_no_correlations_configured():
     assert manifest.correlations == []
 
 
-# --- 0.6-M5: outlier_injections --------------------------------------------
+# --- Schema 1.1: outlier_injections ----------------------------------------
 
 
 @pytest.fixture

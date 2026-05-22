@@ -145,7 +145,7 @@ tables:
       - {name: "industry", dtype: "string", source: "generated:faker.industry"}
       - {name: "founded_year", dtype: "int", source: "generated:faker.year"}
       - {name: "cohort_size", dtype: "int", source: "derived:size"}
-      # M106: SCD Type 2 plan tier. As MRR climbs through trajectory bands
+      # SCD Type 2 plan tier. As MRR climbs through trajectory bands
       # the account's plan tier upgrades from starter → growth → enterprise.
       # The label sticks once promoted (monotonic / hysteresis) — a transient
       # MRR dip does not demote, mirroring how real customers don't get
@@ -187,7 +187,7 @@ tables:
       - {name: "company_id", dtype: "id", source: "fk:dim_company.company_id"}
       - {name: "engagement_score", dtype: "float", source: "metric:engagement"}
       - {name: "feature_adoption", dtype: "float", source: "metric:feature_adoption"}
-      # M105: trajectory-band sentiment label. Reads from the same archetype
+      # Trajectory-band sentiment label. Reads from the same archetype
       # trajectory that drives engagement_score / feature_adoption above —
       # an account at a low position lands in "at_risk", a healthy account
       # lands in "delighted". Bucket order is low → high so the natural

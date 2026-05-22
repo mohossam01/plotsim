@@ -1,4 +1,4 @@
-"""CLI acceptance tests (Mission 009).
+"""CLI acceptance tests.
 
 Covers each bullet under "### CLI" in the mission file:
   - plotsim run ... default/output-dir/seed/validate
@@ -66,13 +66,9 @@ def test_package_version_is_wired():
 
 def test_public_api_quick_start_import():
     """The three-line quick start in the README must import cleanly."""
-    from plotsim import (
-        load_config,
-        generate_tables,
-        write_tables,
-        validate,
-        ValidationReport,
-    )
+    from plotsim import generate_tables, write_tables, validate
+    from plotsim.config import load_config
+    from plotsim.validation import ValidationReport
 
     assert callable(load_config)
     assert callable(generate_tables)
@@ -178,7 +174,7 @@ def test_info_hr_summary():
     assert "Seed: 17" in out
 
 
-# --- FIX-02 acceptance: _estimate_periods daily branch -----------------------
+# --- _estimate_periods daily-granularity acceptance ------------------------
 
 
 def _estimate_cfg(start: str, end: str, granularity: Literal["monthly", "weekly", "daily"]):
@@ -253,17 +249,18 @@ def test_estimate_periods_monthly_unchanged():
 def test_estimate_periods_weekly_unchanged():
     cfg = _estimate_cfg("2023-01", "2023-12", "weekly")
     # Anchored to month-1: Jan 1 → Dec 1 = 334 days → 334 // 7 + 1 = 48.
-    # Pre-FIX-02 behavior preserved (weekly is unchanged by this fix).
+    # Weekly granularity is unaffected by the daily-branch fix; this guards that.
     assert cli._estimate_periods(cfg) == 48
 
 
-# --- FIX-03 acceptance: CLI summary lists empty event tables -----------------
+# --- CLI summary lists empty event tables ----------------------------------
 
 
 def test_cli_output_summary_lists_empty_tables(tmp_path: Path):
-    """FIX-03 / SF-9: `plotsim run sample_hr.yaml` without --quiet should call
-    out evt_attrition as 0 rows in the summary, since the HR template
-    declares it without a driver.
+    """`plotsim run sample_hr.yaml` without --quiet calls out evt_attrition
+    as 0 rows in the summary, since the HR template declares the event table
+    without a driver. Regression guard: empty event tables previously vanished
+    from the summary output.
     """
     code, out, _err = run_cli(
         "run",
@@ -505,14 +502,14 @@ def test_cli_relative_output_dir_resolves_under_cwd(tmp_path: Path, monkeypatch)
     assert (expected / "dim_date.csv").exists()
 
 
-# --- M124: builder-YAML dispatch in CLI commands ----------------------------
+# --- Builder-YAML dispatch in CLI commands ---------------------------------
 
 BUILDER_DIR = ROOT / "plotsim" / "configs" / "templates"
 BUILDER_SAAS_YAML = BUILDER_DIR / "saas.yaml"
 
 
 def test_list_builder_templates_finds_directory():
-    """M124: ``list_builder_templates`` discovers ``plotsim/configs/templates/``."""
+    """``list_builder_templates`` discovers ``plotsim/configs/templates/``."""
     builder = cli.list_builder_templates()
     names = {name for name, _ in builder}
     # Every YAML in plotsim/configs/templates/ should appear; saas is the canonical.
@@ -523,7 +520,7 @@ def test_list_builder_templates_finds_directory():
 
 
 def test_list_templates_cli_surfaces_builder_section():
-    """M124: ``plotsim list-templates`` shows builder templates above the
+    """``plotsim list-templates`` shows builder templates above the
     engine-direct ones (with the recommended-default phrasing).
     """
     code, out, _err = run_cli("list-templates")
@@ -536,7 +533,7 @@ def test_list_templates_cli_surfaces_builder_section():
 
 
 def test_validate_accepts_builder_yaml():
-    """M124: ``plotsim validate`` dispatches to ``create_from_yaml`` when the
+    """``plotsim validate`` dispatches to ``create_from_yaml`` when the
     YAML is builder-shape (top-level ``about`` + ``unit`` + ``segments``).
     """
     code, out, _err = run_cli("validate", str(BUILDER_SAAS_YAML))
@@ -545,7 +542,7 @@ def test_validate_accepts_builder_yaml():
 
 
 def test_info_accepts_builder_yaml():
-    """M124: ``plotsim info`` works on builder YAML — same summary surface."""
+    """``plotsim info`` works on builder YAML — same summary surface."""
     code, out, _err = run_cli("info", str(BUILDER_SAAS_YAML))
     assert code == 0
     for token in ("Domain:", "Entities:", "Time window:", "Metrics:", "Tables:", "Seed:"):
@@ -553,9 +550,9 @@ def test_info_accepts_builder_yaml():
 
 
 def test_run_accepts_builder_yaml(tmp_path: Path):
-    """M124: ``plotsim run`` writes CSVs from a builder YAML (acceptance
-    criterion 5). Engine-direct YAML still works on the same command
-    (criterion 6) — covered by ``test_run_writes_csvs_to_specified_output_dir``.
+    """``plotsim run`` writes CSVs from a builder YAML. Engine-direct YAML
+    also works on the same command — covered by
+    ``test_run_writes_csvs_to_specified_output_dir``.
     """
     code, _out, err = run_cli(
         "run",
@@ -574,7 +571,7 @@ def test_run_accepts_builder_yaml(tmp_path: Path):
 
 
 def test_is_builder_yaml_detects_builder_shape(tmp_path: Path):
-    """M124: the dispatcher peek correctly classifies both flavours."""
+    """The dispatcher peek correctly classifies both YAML flavours."""
     builder_path = tmp_path / "builder.yaml"
     builder_path.write_text(
         "about: x\nunit: company\nsegments: []\n",
@@ -599,9 +596,9 @@ def test_is_builder_yaml_handles_malformed_input(tmp_path: Path):
 
 
 def test_find_template_resolves_builder_when_no_engine_match():
-    """M124: ``find_template('banking')`` finds the builder template when
-    no engine-direct match exists (no ``sample_banking.yaml``). Engine-
-    direct still wins for overlapping names like ``saas``.
+    """``find_template('banking')`` finds the builder template when no
+    engine-direct match exists (no ``sample_banking.yaml``). Engine-direct
+    still wins for overlapping names like ``saas``.
     """
     banking = cli.find_template("banking")
     assert banking is not None
@@ -610,3 +607,38 @@ def test_find_template_resolves_builder_when_no_engine_match():
     assert saas is not None
     # Engine-direct precedence: ``saas`` resolves to ``sample_saas.yaml``.
     assert saas.name == "sample_saas.yaml"
+
+
+# --- Engine-direct YAML acceptance ------------------------------------------
+
+
+def test_run_engine_direct_yaml_accepted(tmp_path: Path):
+    """Engine-direct YAML (top-level ``domain``) loads via
+    ``PlotsimConfig.from_yaml`` and runs to completion — the round-trip
+    path used by ``write_config_copy``-emitted configs."""
+    code, _out, err = run_cli(
+        "run",
+        str(SAAS_YAML),
+        "-o",
+        str(tmp_path),
+        "-q",
+    )
+    assert code == 0, f"engine-direct run failed: stderr={err!r}"
+    assert (tmp_path / "manifest.json").is_file()
+
+
+def test_validate_engine_direct_yaml_accepted():
+    """Engine-direct YAML validates clean via ``PlotsimConfig.from_yaml``."""
+    code, out, _err = run_cli("validate", str(SAAS_YAML))
+    assert code == 0
+    assert out.startswith("VALID:")
+
+
+def test_plotsim_config_from_yaml_roundtrips_engine_yaml():
+    """``PlotsimConfig.from_yaml`` is the public engine-direct loader; it
+    accepts the same YAML shape that ``write_config_copy`` emits."""
+    from plotsim.config import PlotsimConfig
+
+    cfg = PlotsimConfig.from_yaml(SAAS_YAML)
+    assert cfg.domain is not None
+    assert len(cfg.metrics) > 0

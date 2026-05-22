@@ -1,10 +1,10 @@
-"""Tests for M121b streaming Parquet writer.
+"""Tests for the streaming Parquet writer.
 
 The writer is opt-in via two conditions: ``output.format == "parquet"``
 AND the resolved generation_mode is ``"vectorized"``. CSV output and
-serial-mode runs keep the pre-mission single-shot ``to_parquet`` path.
+serial-mode runs keep the single-shot ``to_parquet`` path.
 
-Per the operator's AC correction: streaming and non-streaming Parquet
+Streaming and non-streaming Parquet
 files are NOT byte-identical (row group metadata differs by
 construction). The contract is round-trip DataFrame equality —
 ``pd.read_parquet(streaming) == pd.read_parquet(non_streaming)`` for
@@ -177,7 +177,7 @@ class TestIterFactChunks:
         ), "sample_saas has no per_period facts — sentinel chunk should not be emitted"
 
 
-# --- Round-trip equality (the operator's corrected AC) ---------------------
+# --- Round-trip equality ---------------------------------------------------
 
 
 class TestRoundTripEquality:
@@ -192,10 +192,10 @@ class TestRoundTripEquality:
     injection runs inside ``write_tables`` and produces a corrupted
     copy of the input; both writers consume the same corrupted dict,
     so the on-disk parity holds even when fact columns carry
-    column-level quality issues like ``null_injection``. The prior
-    in-memory-vs-disk pattern failed for any fact-column injection
+    column-level quality issues like ``null_injection``. An earlier
+    in-memory-vs-disk comparison pattern failed for any fact-column injection
     because the in-memory ``tables`` is the clean source pre-corruption
-    — a contract gap discovered while shipping a fact-column
+    — a regression guard for that contract gap, which surfaced while wiring a fact-column
     ``null_injection`` in the saas template.
     """
 
@@ -281,11 +281,11 @@ class TestRoundTripEquality:
         table round-trips identically through the streaming and
         non-streaming write paths.
 
-        Pre-fix, the test in this slot compared the clean in-memory
+        Regression guard: an earlier version of this test compared the clean in-memory
         ``tables`` dict against the corrupted on-disk Parquet, so any
         fact-column injection rate > 0 broke the assertion and forced
         bundled templates to route column-level quality issues onto
-        event tables. After the fix the comparison is disk-to-disk
+        event tables. The current comparison is disk-to-disk
         (both writes share the same corrupted dict via
         ``_apply_quality_issues``), so future templates are free to
         place ``null_injection`` / ``type_mismatch`` / ``schema_drift``
@@ -425,7 +425,7 @@ class TestRowGroups:
 
 
 class TestBackwardCompat:
-    """Serial and CSV paths must remain untouched by M121b."""
+    """Serial and CSV paths remain untouched by the streaming Parquet writer."""
 
     def test_serial_parquet_unchanged(self, tmp_path):
         """Serial + parquet still uses the single-shot ``to_parquet``

@@ -99,7 +99,8 @@ def _is_attribute_drift_column(col: Column, name_column_names: set[str]) -> bool
     Eligible: dtype=string, source is NOT PK or FK, and the column is not
     already the name-drift target. We pick a string column so the
     "appended-suffix" stand-in stays readable; numeric attribute drift
-    would need a different rewrite rule and is out of scope for M13.
+    would need a different rewrite rule and is out of scope for the
+    multi-source overlap layout.
     """
     if col.dtype != "string":
         return False

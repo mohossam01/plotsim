@@ -227,7 +227,7 @@ config = create(
                 {"name": "category_id", "type": "id"},
                 {"name": "category_name", "type": "static.electronics,apparel,home,grocery,beauty"},
                 {"name": "margin_tier", "type": "static.high,standard,standard,low,high"},
-                # 0.6-M15: nested struct column (M14c) — see
+                # Nested struct column (nested column types) — see
                 # ``retail_template.yaml`` for the Semi-Structured
                 # Flattening (DE L12) exercise rationale.
                 {
@@ -286,7 +286,7 @@ config = create(
         {
             "name": "fct_purchases",
             "metrics": ["cart_value", "return_rate", "loyalty_score", "repeat_purchase_rate"],
-            # 0.6-M15: CDC fact-side (M9c) — every row carries
+            # Fact-side CDC — every row carries
             # _inserted_at / _updated_at / _op audit columns. Column-
             # level quality injections (see ``quality=`` below) flip
             # _op to "U" on touched rows. See ``retail_template.yaml``.
@@ -340,7 +340,7 @@ config = create(
             ],
         },
     ],
-    # 0.6-M15: data-quality issues — see ``retail_template.yaml`` for
+    # Data-quality issues — see ``retail_template.yaml`` for
     # the Data Quality Testing (DE L25), Data Cleaning (DE L15), and
     # Data Observability (DE L28) rationale. The volume_anomaly spike
     # at period 18 is the canonical observability scenario.

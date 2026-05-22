@@ -1,6 +1,6 @@
 """Tests for plotsim.builder.schema — JSON Schema export + vocabulary enums.
 
-Covers M116 acceptance criteria:
+Covers the schema-export contract:
 
 - ``generate_user_input_schema()`` returns a valid JSON Schema.
 - Required-field set in the exported schema matches the model.

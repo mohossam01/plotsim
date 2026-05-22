@@ -1,6 +1,6 @@
-"""F11 regression — _coerce_static / static-source ISO date validation (M102).
+"""Static-source ISO date validation for _coerce_static.
 
-Pre-fix: a column declared with ``dtype: date`` and
+Regression guard: a column declared with ``dtype: date`` and
 ``source: "static:not-a-date"`` loaded silently. At generation time,
 ``dimensions._coerce_static`` caught the ``ValueError`` from
 ``datetime.fromisoformat`` and returned the raw string, so the
@@ -9,7 +9,7 @@ resulting dim table held a column declared as date but containing
 expecting ``parse_dates=`` to work, dashboard joins on ISO date
 keys, etc.) saw silent type corruption.
 
-Post-fix:
+Current behavior:
 
 * ``PlotsimConfig._cross_reference_integrity`` rejects malformed
   static dates at config load with a message naming the column,
@@ -201,7 +201,7 @@ def test_static_date_csv_all_valid_loads():
 
 
 def test_static_non_date_dtype_with_invalid_string_loads():
-    """The F11 validator only fires on dtype=date; a string-dtype
+    """The ISO-date validator only fires on dtype=date; a string-dtype
     column with the same raw value is unaffected."""
     cfg = _config_with_static_column(static_value="not-a-date", dtype="string")
     assert cfg is not None
@@ -222,7 +222,7 @@ def test_coerce_static_raises_on_malformed_date():
 
 
 def test_coerce_static_returns_date_for_valid_input():
-    """Pre-fix behavior preserved on the happy path."""
+    """Happy path: a valid ISO string returns the parsed date."""
     result = _coerce_static("2024-06-15", "date")
     assert result == date(2024, 6, 15)
 

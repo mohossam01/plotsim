@@ -2,8 +2,8 @@
 #  plotsim — API service latency monitoring
 # ═══════════════════════════════════════════════════════
 #
-#  Showcase template for explicit per-metric distributions
-#  (mission 0.6-M6). Every metric below pins its
+#  Showcase template for explicit per-metric distributions.
+#  Every metric below pins its
 #  ``distribution`` + ``distribution_params`` instead of
 #  letting the interpreter auto-pick from ``type`` + ``range``.
 #

@@ -1,4 +1,4 @@
-"""Generic parameter-sweep driver for M103 fidelity sweeps.
+"""Generic parameter-sweep driver for fidelity sweeps.
 
 Each sweep is a list of cells (dicts of input parameters) plus two callables:
 ``build_config(cell) -> PlotsimConfig`` and ``measure(cell, tables) -> dict``.

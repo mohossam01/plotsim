@@ -1,12 +1,12 @@
-"""F1 regression — threshold-event sub-entity FK collapse (M102).
+"""Threshold-event sub-entity FK collapse regression guard.
 
-Pre-fix: ``_build_threshold_event`` passed ``rng=None`` into
+Historical failure: ``_build_threshold_event`` passed ``rng=None`` into
 ``_resolve_event_row``. Inside ``_resolve_event_row``'s sub-entity FK
 branch (``tables.py:1115-1119``), a ``None`` rng falls back to
 ``candidates.iloc[0]`` — collapsing every threshold event for a given
 parent entity to the same sub-entity record across seeds.
 
-Post-fix: rng is threaded from ``build_event_tables`` through
+Current behavior: rng is threaded from ``build_event_tables`` through
 ``_build_threshold_event`` into ``_resolve_event_row``, so the
 sub-entity FK is sampled randomly from the parent's candidates.
 
@@ -21,12 +21,13 @@ from __future__ import annotations
 
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import yaml
 
-from plotsim import generate_tables, load_config
+from plotsim import generate_tables
+from plotsim.config import load_config
 from plotsim.config import SurrogateKeyWarning
 
 
@@ -35,7 +36,7 @@ SAAS_YAML = ROOT / "plotsim" / "configs" / "sample_saas.yaml"
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return cast(dict[str, Any], yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
 def _write_yaml(data: dict[str, Any], path: Path) -> Path:
@@ -117,7 +118,7 @@ def test_threshold_event_sub_entity_fk_distributes_uniformly(tmp_path: Path):
         if len(picks) >= 30 and len(parent_to_user_ids[p]) >= 5
     ]
     assert eligible, (
-        f"F1 test setup failure: no parent had >=30 events with >=5 candidate "
+        f"Test setup failure: no parent had >=30 events with >=5 candidate "
         f"sub-entities. Picks per parent: "
         f"{ {p: len(picks) for p, picks in picks_by_parent.items()} }; "
         f"candidates per parent: "
@@ -127,7 +128,7 @@ def test_threshold_event_sub_entity_fk_distributes_uniformly(tmp_path: Path):
     for parent, picks in eligible:
         unique = set(picks)
         assert len(unique) > 1, (
-            f"F1 regression: parent {parent!r} picked the same sub-entity "
+            f"Sub-entity FK collapse regression: parent {parent!r} picked the same sub-entity "
             f"({next(iter(unique))!r}) for all {len(picks)} threshold events "
             f"across seeds, despite having {len(parent_to_user_ids[parent])} "
             f"candidate users. _build_threshold_event is passing rng=None "

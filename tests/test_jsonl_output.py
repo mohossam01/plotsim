@@ -1,4 +1,4 @@
-"""Tests for 0.6-M16b JSONL output format.
+"""Tests for JSONL output format.
 
 When ``output.format == "jsonl"`` is set on a config, every table is
 written as ``<table_name>.jsonl`` with one JSON object per line via
@@ -286,7 +286,7 @@ class TestUnicode:
 
 
 class TestNestedColumns:
-    """0.6-M14c nested ``struct`` / ``array`` columns serialise as
+    """Nested ``struct`` / ``array`` columns serialise as
     native JSON objects / arrays in JSONL — no JSON-string wrapping
     (which is what the CSV writer has to do because flat-string cells
     can't carry nested types natively)."""

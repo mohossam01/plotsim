@@ -1,6 +1,6 @@
-"""0.6-M8b: segment proportion drift (cohort-mix evolution).
+"""Segment proportion drift (cohort-mix evolution).
 
-Builds on M8a's ``Entity.start_period`` cold-start surface. Adds
+Builds on the ``Entity.start_period`` cold-start surface. Adds
 ``SegmentInput.arrival`` — a discriminated union over four arrival
 distributions — and a load-time gate that rejects entities born too
 late to satisfy ``MIN_ACTIVE_PERIODS``.
@@ -15,7 +15,7 @@ Locks in:
 * RNG isolation: ``step`` and ``explicit`` shapes consume zero RNG
   draws, so adding either between two random shapes does not shift
   the random shapes' draws.
-* Default behaviour (omit ``arrival``) preserves pre-M8b output —
+* Default behaviour (omit ``arrival``) preserves the no-arrival output —
   every entity gets ``start_period=0`` and existing templates are
   byte-identical.
 * Load-time validator (``validate_cold_start_active_periods``)
@@ -35,7 +35,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from plotsim import create, generate_tables_with_state
+from plotsim import create
+from plotsim.tables import generate_tables_with_state
 from plotsim.builder.input import (
     ExplicitArrival,
     LinearArrival,
@@ -75,12 +76,12 @@ def _build(arrival, *, count: int = 5, seed: int = 42, window=("2024-01", "2024-
         )
 
 
-# --- Default (no arrival) preserves pre-M8b behaviour -----------------------
+# --- Default (no arrival) preserves the no-arrival lane ---------------------
 
 
 def test_omitting_arrival_leaves_all_entities_at_period_zero():
     """Sanity / regression: a segment without ``arrival`` produces every
-    entity at ``start_period=0`` — byte-identical to pre-M8b output for
+    entity at ``start_period=0`` — byte-identical to the no-arrival output for
     existing templates.
     """
     cfg = _build(arrival=None, count=5)
@@ -411,7 +412,7 @@ def test_arrival_distribution_flows_through_to_fact_row_count():
     """Cohort-mix evolution must reach the engine output: a uniform
     arrival across 100 entities produces fact tables where the total
     row count is below ``100 * n_periods`` because cold-start entities
-    drop their pre-arrival rows (M8a's row filter).
+    drop their pre-arrival rows (the cold-start row filter).
     """
     cfg = _build(UniformArrival(kind="uniform", start=0, end=8), count=20, seed=42)
     n_periods = cfg.time_window.period_count()
@@ -426,9 +427,9 @@ def test_arrival_distribution_flows_through_to_fact_row_count():
 
 
 def test_arrival_distribution_visible_in_manifest_active_windows():
-    """0.6-M8a's manifest ``active_window`` field carries the per-entity
-    arrival period the M8b interpreter draws. This is the bridge the two
-    phases share.
+    """The manifest ``active_window`` field carries the per-entity
+    arrival period the interpreter draws. This is the bridge the cold-start and arrival
+    surfaces share.
     """
     from plotsim.manifest import build_manifest
 

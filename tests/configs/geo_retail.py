@@ -17,7 +17,7 @@ Showcase template for the geo bundle provider:
   * The two segments (``flagship`` and ``standard``) ride two
     different archetypes against the same store dim. Geo is purely
     locational metadata — metrics do not vary by geography per the
-    M9 spec ("geo-aware metric generation" is out of scope).
+    current geo-bundle spec ("geo-aware metric generation" is out of scope).
   * Two facts (footfall + sales) pull from the per-store
     trajectory; pair them with the dim to slice sales by region.
 

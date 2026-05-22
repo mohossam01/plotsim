@@ -97,7 +97,7 @@ from .recipes import (
 )
 
 
-# Friction-item #5: auto-generated dim_{unit} faker mapping. Operator decision:
+# Auto-generated dim_{unit} faker mapping:
 # known unit words pick a sensible faker; everything else falls back to
 # faker.company. Users can override by declaring the schema explicitly.
 UNIT_FAKER_MAP: dict[str, str] = {
@@ -124,7 +124,7 @@ def interpret(user_input: UserInput) -> PlotsimConfig:
     metrics = _build_metrics(user_input)
     metric_by_name = {m.name: m for m in metrics}
 
-    # 0.6-M8b: resolve the seed BEFORE entity expansion so segment
+    # Resolve the seed BEFORE entity expansion so segment
     # arrival distributions can draw deterministic per-entity
     # ``start_period`` values from a seed-derived RNG. The same integer
     # is then stored on ``PlotsimConfig.seed`` (line ~167 below) and
@@ -141,15 +141,15 @@ def interpret(user_input: UserInput) -> PlotsimConfig:
     correlation_phases = _build_correlation_phases(user_input)
     stages = _build_stages(user_input)
 
-    # M117: ``segment.count`` columns translate to a PoolSource on the dim
+    # ``segment.count`` columns translate to a PoolSource on the dim
     # table; the value_pool maps each expanded entity name to the original
     # cohort population value. After segment expansion the per-entity
-    # ``Entity.size`` is always 1 in the builder path, so a previously
-    # ``derived:size`` source would have emitted 1 for every row — losing
+    # ``Entity.size`` is always 1 in the builder path, so a
+    # ``derived:size`` source would emit 1 for every row — losing
     # the original cohort size the column is meant to carry.
     segment_count_value_pool = _build_segment_count_value_pool(user_input)
 
-    # M122: ``pool.{attr}`` columns map each expanded entity to the list of
+    # ``pool.{attr}`` columns map each expanded entity to the list of
     # values declared on its segment's ``attributes[attr]``. Built once and
     # threaded down through ``_build_tables`` → ``_translate_column``.
     attribute_value_pools = _build_attribute_value_pools(user_input)
@@ -169,13 +169,12 @@ def interpret(user_input: UserInput) -> PlotsimConfig:
     seasonal_effects = _build_seasonal_effects(user_input)
     multi_source = _build_multi_source(user_input)
 
-    # M124 / 0.6-M8b: ``seed`` was resolved above (before entity expansion)
-    # so segment arrival distributions could draw deterministic
-    # ``start_period`` values. Same integer flows into the engine config
-    # below.
+    # ``seed`` is resolved above (before entity expansion) so segment
+    # arrival distributions draw deterministic ``start_period`` values.
+    # The same integer flows into the engine config below.
 
-    # Output / noise / locale — three engine knobs the builder now
-    # surfaces directly. None defaults preserve historical builder
+    # Output / noise / locale — three engine knobs the builder
+    # surfaces directly. ``None`` defaults preserve the builder's baseline
     # behaviour byte-for-byte (csv to ``output/``, no noise, en_US faker).
     if user_input.output is not None:
         output_cfg = OutputConfig(
@@ -223,23 +222,22 @@ def interpret(user_input: UserInput) -> PlotsimConfig:
         seasonal_effects=seasonal_effects,
         noise=noise_cfg,
         locale=user_input.locale,
-        # M120: pre-compensation is always on for builder-produced configs.
-        # User-declared ``connections`` are table-wide intent ("satisfaction
-        # opposes support_tickets"), and the trajectory's structural
-        # covariance otherwise washes out the copula's signal at mixed-
-        # archetype scale. Engine-direct configs default to ``False`` for
-        # backwards compatibility; the builder layer flips that contract
-        # because the ``connections`` vocabulary explicitly promises
-        # table-wide visibility.
+        # Trajectory-aware compensation is always on for builder-produced
+        # configs. User-declared ``connections`` are table-wide intent
+        # ("satisfaction opposes support_tickets"), and the trajectory's
+        # structural covariance otherwise washes out the copula's signal
+        # at mixed-archetype scale. Engine-direct configs default to
+        # ``False``; the builder layer flips that contract because the
+        # ``connections`` vocabulary explicitly promises table-wide
+        # visibility.
         compensate_correlations=True,
-        # M121: builder-produced configs target the dual-path "auto"
-        # selector — the per-segment expansion (M117) easily produces
-        # multi-hundred-entity configs where vectorization is a clear
-        # speedup. Below the auto threshold (50 entities) the resolver
-        # falls back to ``serial`` so small interactive previews keep
-        # the byte-identical-to-pre-M121 baseline. Engine-direct configs
-        # stay on ``serial`` by default so bundled templates round-trip
-        # byte-identically on disk.
+        # Builder-produced configs target the dual-path "auto" selector —
+        # the per-segment expansion easily produces multi-hundred-entity
+        # configs where vectorized generation is a clear speedup. Below
+        # the auto threshold (50 entities) the resolver falls back to
+        # ``serial`` so small interactive previews stay on the serial
+        # baseline. Engine-direct configs stay on ``serial`` by default
+        # so bundled templates round-trip byte-identically on disk.
         generation_mode="auto",
         output=output_cfg,
         multi_source=multi_source,
@@ -248,7 +246,7 @@ def interpret(user_input: UserInput) -> PlotsimConfig:
 
 
 def _build_multi_source(user_input: UserInput) -> Optional[MultiSourceConfig]:
-    """0.6-M13: translate builder ``sources`` → engine ``MultiSourceConfig``.
+    """Translate builder ``sources`` into engine ``MultiSourceConfig``.
 
     Empty ``UserInput.sources`` → ``None`` (the engine default — dim
     builder skips the per-source pass). Non-empty list → one
@@ -376,7 +374,7 @@ def _metric_from_input(m: MetricInput) -> Metric:
 def _pick_distribution(m: MetricInput) -> tuple[Distribution, dict[str, float]]:
     """Pick distribution + params for a metric.
 
-    Precedence (mission 0.6-M6):
+    Precedence:
 
       1. **Explicit** — ``MetricInput.distribution`` + ``distribution_params``.
          When set, bypass auto-pick entirely. Per-family param validation
@@ -454,20 +452,20 @@ def _build_archetypes_and_entities(
     ``MetricOverride.value_range`` — applied once per archetype, shared
     by all expanded entities of that archetype.
 
-    0.6-M8b: when a segment declares ``arrival: <distribution>``, every
+    When a segment declares ``arrival: <distribution>``, every
     expanded entity gets a per-entity ``start_period`` drawn from that
     distribution. Draws are deterministic — a single ``np.random.default_rng(seed)``
     walks segments in declaration order, so the same ``UserInput`` plus
     the same seed produces the same per-entity arrival schedule. Step
     and explicit shapes are deterministic by construction (no RNG draw).
     Segments without ``arrival`` keep ``start_period=0`` for every
-    entity, preserving pre-M8b output.
+    entity.
     """
     archetypes: list[Archetype] = []
     entities: list[Entity] = []
 
     arrival_rng = np.random.default_rng(seed)
-    # 0.6-M8c: independent RNG for treatment assignments. The salt
+    # Independent RNG for treatment assignments. The salt
     # decouples treatment_rng from arrival_rng so changing a segment's
     # ``arrival`` shape (which consumes RNG state on arrival_rng) does
     # NOT shift which entities land in the treatment arm. Same seed +
@@ -514,13 +512,13 @@ def _build_archetypes_and_entities(
     return archetypes, entities
 
 
-# 0.6-M8c: salt for the treatment-assignment RNG stream. Decouples
+# Salt for the treatment-assignment RNG stream. Decouples
 # treatment draws from arrival draws so changing one feature's shape
 # doesn't shift the other's outputs. The exact value is arbitrary —
 # what matters is that it's distinct from 0 (so ``seed ^ SALT != seed``)
 # and stable across releases (changing the salt shifts every
 # treatment assignment, which would break determinism for users on
-# pinned seeds). Hex digits of "M8C" → 0x4D3843.
+# pinned seeds).
 TREATMENT_SALT = 0x4D3843
 
 
@@ -533,7 +531,7 @@ def _draw_treatment_assignments(
     Each entry is either:
 
       * ``None`` — the segment has no ``treatment`` config; every entity
-        in this segment is treatment-free (pre-M8c behaviour).
+        in this segment is treatment-free.
       * ``(treatment_label, lift_log_odds)`` — the entity is in the
         treatment arm. ``lift_log_odds`` is the segment's configured lift.
       * ``(control_label, None)`` — the entity is in the control arm.
@@ -584,7 +582,7 @@ def _draw_segment_arrivals(
 
     Dispatches on ``s.arrival.kind``:
 
-      * ``None`` — every entity at period 0 (pre-M8b behaviour, no RNG draw).
+      * ``None`` — every entity at period 0 (no RNG draw).
       * ``uniform`` — ``rng.integers(start, end, size=count)``.
       * ``linear`` — triangular CDF inversion via ``rng.random(size=count)``;
         ``increasing`` direction back-loads, ``decreasing`` front-loads.
@@ -775,7 +773,7 @@ def _connections_to_pairs(connections: list) -> list[CorrelationPair]:
 
 
 def _build_correlation_phases(user_input: UserInput) -> list[CorrelationPhase]:
-    """0.6-M11: translate builder ``connection_phases`` → engine ``correlation_phases``.
+    """Translate builder ``connection_phases`` into engine ``correlation_phases``.
 
     Each ``ConnectionPhase`` carries its own ``connections`` list using
     the same relationship-word / explicit-coefficient vocabulary as the
@@ -784,7 +782,7 @@ def _build_correlation_phases(user_input: UserInput) -> list[CorrelationPhase]:
 
     An empty ``connection_phases`` list translates to an empty engine
     ``correlation_phases`` list — the engine falls back to the
-    single-Cholesky path, byte-identical to pre-M11.
+    single-Cholesky path.
     """
     return [
         CorrelationPhase(
@@ -870,7 +868,7 @@ def _build_tables(
 
     # Build a dim PK lookup for FK resolution. dim_date is special-cased
     # because it might not appear in user_input.dimensions explicitly.
-    # 0.6-M18: fact-table PKs are also seeded here so ``ref.fct_<parent>``
+    # Fact-table PKs are also seeded here so ``ref.fct_<parent>``
     # on a per_parent_row child resolves cleanly. Fact PK convention
     # mirrors ``_translate_fact``'s child / variable branches: the
     # first ``id``-typed column, falling back to the first column.
@@ -882,7 +880,7 @@ def _build_tables(
         # PK that an FK can reference. The per_entity_per_period
         # default uses a composite (date_key, entity_id) PK that
         # children can't FK to, so we skip it. Per-parent-row children
-        # don't get referenced themselves (M18 caps at one level), but
+        # don't get referenced themselves (parent-child fact relations cap at one level), but
         # registering their PK is harmless and keeps the dict uniform.
         if f.row_count_driver is not None or f.parent_table is not None:
             pk_candidates = [c.name for c in f.columns if c.type == "id"]
@@ -925,20 +923,20 @@ def _build_tables(
     for e in user_input.events:
         tables.append(_translate_event(e, dim_pk, attribute_value_pools))
 
-    # M124: auto-fill ``dim_date`` when the user declared an explicit schema
+    # Auto-fill ``dim_date`` when the user declared an explicit schema
     # but omitted it. The fact/event builders unconditionally key on the
     # ``dim_date.date_key`` PK; without this the engine raises
     # ``KeyError: 'dim_date'`` deep inside dim resolution. Auto-generation
-    # only fires when ALL of dimensions/facts/events are empty, so explicit-
-    # schema users used to have to remember to declare dim_date themselves
-    # for every config — even though the date_key column is fully derivable
-    # from the time window.
+    # only fires when ALL of dimensions/facts/events are empty, so without
+    # this fallback explicit-schema users would have to declare dim_date
+    # themselves for every config — even though the date_key column is
+    # fully derivable from the time window.
     table_names = {t.name for t in tables}
     if "dim_date" not in table_names:
         tables.insert(0, _make_default_dim_date())
         table_names.add("dim_date")
 
-    # M124: bridges may reference ``dim_{unit}`` even when the user didn't
+    # Bridges may reference ``dim_{unit}`` even when the user didn't
     # declare it as a dimension. The builder's
     # ``_bridge_references_resolve`` validator already accepts this name as
     # always-available, but the engine ``PlotsimConfig`` validator rejects
@@ -994,7 +992,7 @@ def _translate_dim(
     pk = _dim_primary_key(d)
     foreign_keys = _foreign_keys(d.columns, dim_pk)
     grain = _dim_grain(d)
-    # M117: ``DimInput.count`` is the sub-entity dim row multiplier from the
+    # ``DimInput.count`` is the sub-entity dim row multiplier from the
     # builder surface; on engine variable-grain dims this becomes
     # ``Table.count`` and composes with ``Entity.size`` in the dim builder.
     # On non-variable dims ``Table.count > 1`` would raise at engine load,
@@ -1015,7 +1013,7 @@ def _dim_grain(d: DimInput) -> Grain:
         return "per_reference"
     if d.per == "period":
         return "per_period"
-    # M115 sub-entity dim (declared with per: unit but having an FK to
+    # Sub-entity dim (declared with per: unit but having an FK to
     # another dim) is detected by the presence of a ref.X column to a
     # non-date dim. For now: the ``count`` field forces variable grain.
     if any(col.type.startswith("ref.") and col.type != "ref.dim_date" for col in d.columns):
@@ -1059,7 +1057,7 @@ def _translate_fact(
             # segment.count branch keeps its existing rejection on
             # facts.
             segment_count_value_pool={},
-            # 0.6-M19 Fix 1: pool.{attr} columns are now valid on
+            # pool.{attr} columns are valid on
             # facts. Thread the per-attribute pools and flip the gate
             # so ``pool.tier`` / ``pool.region`` on a fact resolves
             # the same way it already does on dims.
@@ -1070,15 +1068,15 @@ def _translate_fact(
     ]
     foreign_keys = _foreign_keys(f.columns, dim_pk)
 
-    # 0.6-M18: grain dispatch. The builder supports three fact shapes:
+    # Grain dispatch. The builder supports three fact shapes:
     #   * per_entity_per_period (default — one row per (entity, period))
     #   * variable (parent of a per_parent_row child; row count derived
     #     from row_count_driver × row_count_scale)
     #   * per_parent_row (child of a parent fact; row count = parent
     #     rows × uniform(children_per_row))
-    # Both new shapes route through dedicated config fields rather
-    # than overloading existing ones, so a fact that sets neither pair
-    # stays byte-identical with pre-M18.
+    # The parent-child shapes route through dedicated config fields
+    # rather than overloading existing ones, so a fact that sets neither
+    # pair stays on the default per_entity_per_period path.
     grain: Grain
     if f.parent_table is not None:
         grain = "per_parent_row"
@@ -1201,7 +1199,7 @@ def _translate_event_column(
         # ``segment.count`` stays dim-only — empty pool keeps that
         # rejection path on event columns.
         segment_count_value_pool={},
-        # 0.6-M19 Fix 1: pool.{attr} is now valid on event columns
+        # pool.{attr} is valid on event columns
         # for the same reason it's valid on facts — every row resolves
         # to a single entity via the per_entity FK chain, so
         # ``value_pool[entity_name]`` is indexable.
@@ -1443,7 +1441,7 @@ def _translate_column(
         )
 
     # ─── range → range:<min>:<max> ──────────────────────────────────────
-    # 0.6-M19 Fix 2: explicit numeric range with engine-side per-row
+    # Explicit numeric range with engine-side per-row
     # uniform draw. The column's ``dtype`` (defaulted to ``int`` here
     # when omitted by the user — matches Faker's ``random_int`` shape
     # for the common case) decides whether the engine emits integers
@@ -1520,7 +1518,7 @@ def _translate_column(
             narrative=NarrativeConfig(**narrative_kwargs),
         )
 
-    # ─── struct (0.6-M14c) ──────────────────────────────────────────────
+    # ─── struct ──────────────────────────────────────────────
     if t == "struct":
         if not col.nested_schema:
             raise ValueError(
@@ -1534,7 +1532,7 @@ def _translate_column(
             nested_schema=dict(col.nested_schema),
         )
 
-    # ─── array (0.6-M14c) ───────────────────────────────────────────────
+    # ─── array ───────────────────────────────────────────────
     if t == "array":
         if col.array_element_type is None:
             raise ValueError(
@@ -1668,7 +1666,7 @@ def _auto_generate_schema(
     return [dim_date, dim_unit, fact]
 
 
-# ── M122: pool.{attr} value-pool builder ────────────────────────────────────
+# ── pool.{attr} value-pool builder ────────────────────────────────────
 
 
 def _build_attribute_value_pools(
@@ -1714,7 +1712,7 @@ def _build_attribute_value_pools(
     return pools
 
 
-# ── M122: bridges / quality / holdout / entity_features translators ─────────
+# ── bridges / quality / holdout / entity_features translators ─────────
 
 
 def _translate_bridges(

@@ -25,7 +25,6 @@ import warnings
 
 import pytest
 
-import plotsim
 from plotsim.config import (
     Archetype,
     Column,
@@ -163,7 +162,7 @@ def _assert_pools_honored(fact_df, dim_entity_df):
 
 
 def test_pool_on_per_entity_per_period_fact_loads_and_dispatches():
-    """Build the config (was rejected pre-fix) and generate without error."""
+    """Build the config and generate without error. Regression guard: an earlier surface rejected pool sources on per_entity_per_period facts outright."""
     cfg = _config_with_pool_fact_column()
     tables = generate_tables(cfg)
     fact = tables["fct_m"]
@@ -466,6 +465,9 @@ def test_pool_still_rejected_on_per_period_fact():
             )
 
 
-def test_pool_source_reexport_still_works():
-    """Smoke test the top-level re-export — same as the M114 surface."""
-    assert plotsim.PoolSource is not None
+def test_pool_source_exposed_via_plotsim_types():
+    """Smoke test that ``plotsim.types.PoolSource`` is importable — the
+    0.7.0 curated typed-object surface."""
+    import plotsim.types as t
+
+    assert t.PoolSource is not None

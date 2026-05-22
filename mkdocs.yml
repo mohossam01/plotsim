@@ -72,44 +72,35 @@ plugins:
 nav:
   - Home: index.md
   - User guide:
-      - How it works: user-guide/how-it-works.md
-      - Archetypes: user-guide/archetypes.md
-      - Metrics & connections: user-guide/metrics-and-connections.md
-      - Seasonality: user-guide/seasonality.md
-      - Experiments & cohorts: user-guide/experiments-and-cohorts.md
-      - Schema guide: user-guide/schema-guide.md
-      - Geo hierarchy: user-guide/geo-hierarchy.md
-      - Multi-source overlap: user-guide/multi-source.md
-      - CDC fact-side: user-guide/cdc-facts.md
-      - Parent/child fact grain: user-guide/parent-child-facts.md
-      - Narrative text: user-guide/narrative-source.md
-      - Output formats: user-guide/output-formats.md
-      - Denormalization: user-guide/denormalization.md
-      - Log-file writer: user-guide/log-writer.md
-  - Tutorials:
-      - Getting started: tutorial-notebooks/getting_started.ipynb
-      - Feature surfaces:
-          - Designing archetypes: tutorial-notebooks/designing_archetypes.ipynb
-          - Seasonality & correlations: tutorial-notebooks/seasonality_and_correlations.ipynb
-          - Schema & dimensions: tutorial-notebooks/schema_and_dimensions.ipynb
-          - Bridges & advanced: tutorial-notebooks/bridges_and_advanced.ipynb
-          - Data quality: tutorial-notebooks/data_quality.ipynb
-      - Workflows:
-          - Pipeline testing: tutorial-notebooks/pipeline_testing.ipynb
-          - ML readiness: tutorial-notebooks/ml_readiness.ipynb
-      - Use cases:
-          - Data engineer recipes: tutorial-notebooks/de_use_cases.ipynb
-          - Data scientist recipes: tutorial-notebooks/ds_use_cases.ipynb
+      - Getting started: user-guide/getting-started.md
+      - How plotsim works: user-guide/how-it-works.md
+      - Shaping metrics: user-guide/shaping-metrics.md
+      - Connecting metrics: user-guide/connecting-metrics.md
+      - Designing tables: user-guide/designing-tables.md
+      - Filling columns: user-guide/filling-columns.md
+      - Adding realism: user-guide/adding-realism.md
+      - Running experiments: user-guide/running-experiments.md
+      - Output and scaling: user-guide/output-and-scaling.md
+  - Templates:
+      - Banking: template-guide/banking.md
+      - Health: template-guide/health.md
+      - HR: template-guide/hr.md
+      - Marketing: template-guide/marketing.md
+      - Retail: template-guide/retail.md
+      - SaaS: template-guide/saas.md
   - Cookbook:
-      - For data engineers: cookbook/data-engineering.md
-      - For data scientists: cookbook/data-science.md
+      - Data engineering: cookbook/data-engineering.md
+      - Data science: cookbook/data-science.md
+  - Tutorials:
+      - Your first dataset: tutorials/your-first-dataset.ipynb
+      - Credit risk modeling: tutorials/credit-risk-modeling.ipynb
+      - Retail analytics warehouse: tutorials/retail-analytics-warehouse.ipynb
   - Reference:
-      - Feature catalog: feature-reference.md
       - API: api-reference.md
       - CLI: cli-reference.md
       - Config fields: config-reference.md
       - Column types: column-types.md
-      - Manifest: manifest-reference.md
+      - Manifest schema: manifest-reference.md
 
 markdown_extensions:
   - abbr

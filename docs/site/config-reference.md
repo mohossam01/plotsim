@@ -240,8 +240,8 @@ Shapes compose with two operators:
 
 Examples: `growth`, `growth > decline`, `flat > growth > seasonal @ 4 @ 12`,
 `growth > spike_then_crash @ 6`. See
-[`user-guide/archetypes.md`](./user-guide/archetypes.md) for the full
-DSL.
+[Shaping metrics → Multi-phase archetype DSL](./user-guide/shaping-metrics.md#multi-phase-archetype-dsl)
+for the full DSL.
 
 ### Baseline vocabulary
 
@@ -428,7 +428,7 @@ See [`column-types.md`](./column-types.md) for every supported `type`.
 | `name` | `str` | yes | — | Conventionally `fct_<thing>` |
 | `columns` | array | yes | — | At least one column |
 | `metrics` | array of `str` | no | `[]` | Metric names whose `metric.{name}` columns are added automatically |
-| `cdc` | `bool` | no | `false` | Emit `_inserted_at` / `_updated_at` / `_op` audit columns. Column-level quality issues mutate `_op` to `"U"` on affected rows. See [user-guide → CDC fact-side](./user-guide/cdc-facts.md) |
+| `cdc` | `bool` | no | `false` | Emit `_inserted_at` / `_updated_at` / `_op` audit columns. Column-level quality issues mutate `_op` to `"U"` on affected rows. See [Designing tables → CDC audit columns](./user-guide/designing-tables.md#cdc-audit-columns) |
 
 ### Event fields
 
@@ -732,7 +732,7 @@ output:
 
 When `format: parquet` and `pyarrow` is missing, `write_tables` raises
 `ImportError` naming the install command — fail-fast at the write call
-rather than mid-iteration. See [Output formats](./user-guide/output-formats.md)
+rather than mid-iteration. See [Output and scaling](./user-guide/output-and-scaling.md)
 for per-format conventions, partitioned-Parquet layout, the JSONL
 streaming-ingestion contract, and the SQL dump's dialect comparison.
 
@@ -801,7 +801,7 @@ counterpart to a builder `segment`). They steer per-entity behavior
 that doesn't belong at the segment level:
 
 ```python
-from plotsim.config import EntityOverrides
+from plotsim.types import EntityOverrides
 cfg.entities[0].cross_dim_fks = {"plan_id": "plan_enterprise"}
 cfg.entities[0].overrides = EntityOverrides(inflection_month=4)
 ```

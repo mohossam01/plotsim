@@ -31,7 +31,6 @@ import warnings
 import numpy as np
 import pytest
 
-import plotsim
 from plotsim.config import (
     Archetype,
     Column,
@@ -405,17 +404,20 @@ def test_pool_sampling_is_deterministic_across_runs():
     )
 
 
-def test_pool_source_re_exported_from_plotsim():
-    """``PoolSource`` is in the public ``plotsim`` namespace, mirroring
-    the ``TextBucketSource`` precedent (M105)."""
-    assert plotsim.PoolSource is PoolSource
-    assert "PoolSource" in plotsim.__all__
+def test_pool_source_exposed_via_plotsim_types():
+    """``PoolSource`` is published on the ``plotsim.types`` curated surface
+    (the 0.7.0 typed-object namespace). The root ``plotsim`` package no
+    longer re-exports engine types."""
+    import plotsim.types as t
+
+    assert t.PoolSource is PoolSource
+    assert "PoolSource" in t.__all__
 
 
-# --- 0.6-M19 Fix 1: pool on facts, events, per_parent_row children -----------
+# --- Pool sources on facts, events, and per_parent_row children -------------
 #
-# The original M114 surface only allowed pool sources on per_entity dims.
-# M19 widens it to fact / event tables so authors can curate per-entity
+# Pool sources also resolve on fact tables, event tables, and per_parent_row
+# children so authors can curate per-entity
 # value pools directly on transaction rows. Tests below build configs
 # end-to-end via the builder (``create``) so the interpreter path is
 # exercised alongside the engine dispatch.
@@ -565,10 +567,10 @@ def _create_pool_on_fact_config(*, fact_grain: str = "per_entity_per_period"):
 )
 def test_pool_on_fact_or_event_emits_pool_values(fact_grain, target_table):
     """Every emitted row's ``channel`` value comes from its entity's
-    declared pool — not the other segment's pool. Validates that the
-    M19 lift wires per-row entity lookup correctly through each
-    builder path the mission targeted (variable-grain, per_parent_row,
-    event)."""
+    declared pool — not the other segment's pool. Regression guard:
+    per-row entity lookup must stay correct across each builder path
+    that exposes pool sources on facts and events (variable-grain,
+    per_parent_row, event)."""
     cfg = _create_pool_on_fact_config(fact_grain=fact_grain)
     tables = generate_tables(cfg, np.random.default_rng(cfg.seed))
     df = tables[target_table]
@@ -603,8 +605,9 @@ def test_pool_on_fact_deterministic_under_seed():
 
 def test_pool_on_reference_dim_still_rejected():
     """Reference dims and sub-entity dims have no per-row per-entity
-    binding; the lift in M19 explicitly excluded them. Confirm the
-    existing rejection path still fires."""
+    binding, so pool sources on those tables are rejected. Regression
+    guard: the rejection path must still fire when pool sources land
+    on a reference dim."""
     from plotsim import create
 
     with warnings.catch_warnings():

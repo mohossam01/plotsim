@@ -1,10 +1,10 @@
-"""Tests for M121 vectorized (archetype-batched) metric generation.
+"""Tests for vectorized (archetype-batched) metric generation.
 
-The mission ships a dual-path generator: the legacy per-(entity, period)
-serial loop stays the default for engine-direct configs (so bundled
+The engine carries a dual-path generator: the per-(entity, period)
+serial loop is the default for engine-direct configs (so bundled
 templates round-trip byte-identically — covered by
 ``test_layer4_reference_fixtures_match``), and an archetype-batched
-numpy path becomes opt-in via ``PlotsimConfig.generation_mode``.
+numpy path is opt-in via ``PlotsimConfig.generation_mode``.
 
 These tests cover the contracts the dispatcher and the batched math
 must hold against:
@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import warnings
 from pathlib import Path
+from typing import Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -172,7 +173,7 @@ def _basic_cfg(
         correlations=cors,
         noise=NoiseConfig(gaussian_sigma=0.0, outlier_rate=0.0, mcar_rate=0.0),
         output=OutputConfig(format="csv", directory="output"),
-        generation_mode=mode,
+        generation_mode=cast(Literal["serial", "vectorized", "auto"], mode),
     )
 
 
@@ -218,7 +219,7 @@ class TestModeSelection:
     def test_builder_interpreter_sets_auto(self):
         """The builder layer flips the engine-direct ``serial`` default to
         ``auto`` so user-facing builder configs benefit from vectorization
-        once they cross the threshold (the M117 segment-expansion path
+        once they cross the threshold (the segment-expansion path
         easily produces multi-hundred-entity dim tables)."""
         from plotsim.builder.input import (
             MetricInput,
@@ -493,8 +494,8 @@ class TestCausalLagBatched:
 class TestVectorizedParquet:
     """Vectorized + parquet output produces a valid Parquet file
     readable by pandas. Deeper memory optimization (per-batch row
-    groups via streaming write) is deferred — see the M121 completion
-    report's Deferred section."""
+    groups via streaming write) is covered separately by the streaming
+    parquet test module."""
 
     def test_parquet_roundtrips(self, tmp_path):
         pytest.importorskip("pyarrow")

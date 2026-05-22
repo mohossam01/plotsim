@@ -1,4 +1,4 @@
-"""0.6-M22 — Heteroscedastic noise.
+"""Heteroscedastic noise.
 
 Acceptance criteria:
 
@@ -6,7 +6,7 @@ Acceptance criteria:
     enabled (variance ratio > 1 between high-position and low-position
     cohorts).
   * Default off (``NoiseConfig.scale_with_trajectory=False``) produces
-    byte-identical output to the historical ``apply_noise`` /
+    byte-identical output to the magnitude-scaled ``apply_noise`` /
     ``_apply_noise_batch`` lanes — confirmed by exercising the same RNG
     seeds and asserting identity against the existing magnitude-scaled path.
   * Manifest records the heteroscedastic config when enabled and omits it
@@ -34,9 +34,9 @@ from plotsim.metrics import _apply_noise_batch, apply_noise
 
 
 def test_apply_noise_default_off_byte_identical_three_arg_call():
-    """The legacy 3-arg ``apply_noise(value, noise, rng)`` shape must keep
-    producing the historical magnitude-scaled result when the new field
-    is absent (default ``False``)."""
+    """The 3-arg ``apply_noise(value, noise, rng)`` shape keeps
+    producing the magnitude-scaled result when ``scale_with_trajectory``
+    defaults to ``False``. Regression guard: callers on the 3-arg shape must keep landing on the magnitude-scaled lane."""
     noise = NoiseConfig(gaussian_sigma=0.10)
     legacy = apply_noise(50.0, noise, np.random.default_rng(0))
     explicit_false = apply_noise(
@@ -49,7 +49,7 @@ def test_apply_noise_default_off_byte_identical_three_arg_call():
 
 
 def test_apply_noise_default_off_rng_consumption_unchanged():
-    """A default-off config must consume RNG bytes identically to before — i.e.
+    """A default-off config consumes RNG bytes identically to a bare ``rng.normal`` draw — i.e.
     one ``rng.normal`` call when ``gaussian_sigma > 0``. Verified by checking
     that two ``apply_noise`` calls in sequence draw the same pair of values
     a bare ``rng.normal`` would on the same seed (scaled by abs(value))."""
@@ -107,8 +107,8 @@ def test_apply_noise_flag_on_position_missing_falls_back():
 
 
 def test_apply_noise_batch_default_off_byte_identical():
-    """Vectorized path: default-off must match the historical magnitude-
-    scaled batch lane on identical input + same RNG seed."""
+    """Vectorized path: default-off matches the magnitude-
+    scaled batch lane on identical input + same RNG seed. Regression guard: vectorized callers stay byte-identical on the default lane."""
     noise = NoiseConfig(gaussian_sigma=0.10)
     values = np.full(64, 30.0, dtype=np.float64)
     legacy = _apply_noise_batch(values, noise, np.random.default_rng(99))
@@ -157,8 +157,8 @@ def test_apply_noise_batch_position_zero_yields_zero_gaussian():
 
 
 def test_builder_noise_input_default_off():
-    """The new builder field defaults to False so existing user inputs
-    construct NoiseConfigs with the historical behavior."""
+    """The builder field ``scale_with_trajectory`` defaults to False so existing user inputs
+    construct NoiseConfigs with the magnitude-scaled behavior."""
     n = NoiseInput(gaussian_sigma=0.05)
     assert n.scale_with_trajectory is False
 
@@ -265,13 +265,13 @@ def test_manifest_omits_noise_config_when_off():
 
 
 def test_manifest_schema_version_pins_1_9():
-    """0.6-M22 bumped the manifest schema version 1.6 → 1.7; 0.6-M23 bumped
-    1.7 → 1.8; 0.6-M24 bumped 1.8 → 1.9 for the additive
+    """Manifest schema version bump history: 1.6 → 1.7 added heteroscedastic noise; 1.7 → 1.8 added
+    heavy-tailed noise; 1.8 → 1.9 added the
     ``target_metric`` field on ``TreatmentAssignment`` /
-    ``TreatmentCohort``. The test_schema_version_bumped_to_1_9 test in
+    ``TreatmentCohort``. The schema-version pin test in
     tests/test_manifest.py is the authoritative pin; this assertion is a
     load-bearing reminder that the heteroscedastic-emitting path participates
-    in the schema-version contract too (so a future mission that adds a
+    in the schema-version contract too (so any future change that adds a
     manifest field knows to bump again)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -287,7 +287,7 @@ def test_engine_run_default_off_byte_identical_to_legacy_lane():
     """A full engine run with ``scale_with_trajectory=False`` (default)
     must produce exactly the same fact table as the same config
     constructed without ever mentioning the new field — proves the
-    M22 code paths are no-ops on the default lane.
+    heteroscedastic code paths are no-ops on the default lane.
 
     Implemented by comparing two engine runs at the same seed: one with
     ``NoiseConfig(...)`` (no new field), one with
@@ -300,14 +300,14 @@ def test_engine_run_default_off_byte_identical_to_legacy_lane():
     if not base_path.exists():
         pytest.skip(f"sample config not found at {base_path}")
 
-    from plotsim import load_config
+    from plotsim.config import load_config
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         cfg_a = load_config(base_path)
 
     # Reload the same YAML and replace its NoiseConfig with one that
-    # explicitly sets the M22 field to its default value. The resulting
+    # explicitly sets the heteroscedastic flag to its default value. The resulting
     # config must be functionally identical.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

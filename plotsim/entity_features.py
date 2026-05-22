@@ -120,7 +120,7 @@ def _resolve_target_metrics(config: PlotsimConfig) -> list[str]:
     load-time validator has already verified each name resolves to a
     numeric fact column; we re-filter here to preserve config order.
 
-    M109: when ``holdout.enabled`` is true and ``holdout.target_metric``
+    When ``holdout.enabled`` is true and ``holdout.target_metric``
     is set, that metric is filtered out so its six aggregate columns
     never reach the entity-features output. The exclusion is the
     leakage-prevention rule for downstream ML — a model that gets
@@ -327,7 +327,7 @@ def build_entity_features(
         dk: idx for idx, dk in enumerate(dim_date["date_key"].tolist())
     }
 
-    # M109: when holdout is enabled, restrict aggregation to the
+    # When holdout is enabled, restrict aggregation to the
     # training window so the per-entity feature row never sees a value
     # from a held-out period. The load-time validator has guaranteed
     # ``cutoff >= holdout.min_training_periods >= 1`` whenever

@@ -1,7 +1,6 @@
-"""M122 — pool.{attr} column type and segment.attributes value pools.
+"""Pool.{attr} column type and segment.attributes value pools.
 
-Covers the AC subset under "pool.{attr}" in
-``project/missions/mission-122-builder-feature-parity.md``:
+Covers the acceptance criteria for ``pool.{attr}`` columns:
 
   * ``pool.industry`` resolves to a ``pool:industry`` source with a
     ``value_pool`` keyed by every expanded entity name.
@@ -11,10 +10,10 @@ Covers the AC subset under "pool.{attr}" in
     column-translate step.
   * Auto-schema with attributes-on-every-segment emits one
     ``pool:{attr}`` column per attribute, alphabetically ordered.
-  * Auto-schema without attributes is unchanged from the pre-M122
-    baseline.
-  * The pre-M117 ``segment.count`` (now ``pool:cohort_size``) path is
-    unaffected by the new vocabulary entry.
+  * Auto-schema without attributes leaves ``dim_{unit}`` carrying only the
+    canonical id + name columns. Regression guard: introducing the pool vocabulary must not add pool columns when segments declare no attributes.
+  * The ``segment.count`` shorthand (resolves to ``pool:cohort_size``) is
+    unaffected when ``pool.{attr}`` columns are added. Regression guard: the cohort-size path must keep working alongside the new attribute-pool vocabulary.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ from plotsim.builder.interpreter import interpret
 
 def _input(**overrides: Any) -> UserInput:
     base: dict[str, Any] = {
-        "about": "M122 pool.attr",
+        "about": "pool.attr test",
         "unit": "company",
         "window": {"start": "2024-01", "end": "2024-12"},
         "metrics": [
@@ -249,11 +248,11 @@ def test_pool_attr_missing_on_some_segments_raises():
 
 
 def test_pool_attr_on_per_entity_per_period_fact_accepted():
-    """``pool.{attr}`` on a per_entity_per_period fact column now
+    """``pool.{attr}`` on a per_entity_per_period fact column
     interprets cleanly and wires through ``_fact_scalar_pool`` /
-    ``_fact_vec_pool``. The widening over the M19-Fix-1 baseline
-    (which accepted variable-grain facts, per_parent_row children,
-    and events) covers the most common fact grain — one row per
+    ``_fact_vec_pool``. The supported fact-grain surface for ``pool.{attr}``
+    (variable-grain facts, per_parent_row children,
+    and events) extends to the most common fact grain — one row per
     (entity, period).
     """
     cfg = interpret(
@@ -397,12 +396,12 @@ def test_auto_schema_partial_attribute_omitted_from_dim():
     assert pool_cols == {"industry"}  # `region` excluded
 
 
-# ── M117 segment.count path unaffected ──────────────────────────────────────
+# ── segment.count path unaffected ──────────────────────────────────────
 
 
 def test_segment_count_pool_still_works_after_m122():
-    """M117's ``segment.count`` (resolves to ``pool:cohort_size``) must
-    keep working after ``pool.{attr}`` lands.
+    """The ``segment.count`` shorthand (resolves to ``pool:cohort_size``) must
+    keep working alongside ``pool.{attr}`` columns. Regression guard: the cohort-size resolver must coexist with the new attribute-pool vocabulary.
     """
     cfg = interpret(
         _input(

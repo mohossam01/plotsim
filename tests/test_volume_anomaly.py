@@ -1,4 +1,4 @@
-"""0.6-M9a — volume_anomaly quality issue.
+"""Volume-anomaly quality issue.
 
 Spike or drop fact / event rows at one or more target periods. Mirrors
 the surface of ``duplicate_rows`` (row-level, ``column="_rows"`` manifest
@@ -39,12 +39,9 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from plotsim import (
-    build_manifest,
-    create,
-    generate_tables_with_state,
-    write_tables,
-)
+from plotsim import create, write_tables
+from plotsim.manifest import build_manifest
+from plotsim.tables import generate_tables_with_state
 from plotsim.config import PlotsimConfig, QualityIssue
 from plotsim.quality import apply_issues
 

@@ -1,6 +1,6 @@
-"""M106 — SCD Type 2 tests.
+"""SCD Type 2 tests.
 
-Covers the full mission's acceptance criteria:
+Covers the full SCD Type 2 acceptance surface:
 
   * Config model: extra=forbid, threshold/label/trigger_metric validation
   * Cross-reference: trigger_metric must resolve to a fact table + metric
@@ -29,15 +29,10 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from plotsim import (
-    PlotsimConfig,
-    SurrogateKeyWarning,
-    build_manifest,
-    generate_tables_with_state,
-    load_config,
-    validate,
-    write_tables,
-)
+from plotsim import validate, write_tables
+from plotsim.config import PlotsimConfig, SurrogateKeyWarning, load_config
+from plotsim.manifest import build_manifest
+from plotsim.tables import generate_tables_with_state
 from plotsim.config import SCDType2Config, parse_source
 from plotsim.manifest import (
     MANIFEST_FILENAME,
@@ -544,7 +539,7 @@ def test_manifest_scd_events_match_dim_row_id_jumps(saas_run):
 
 
 def test_manifest_no_scd_events_for_non_scd_templates():
-    # Post-M112 the only bundled template without an SCD-typed dim is hr.
+    # The only bundled template without an SCD-typed dim is hr.
     # saas/dim_company.plan_tier, education/dim_student.academic_standing,
     # retail/dim_customer.customer_tier, and marketing/dim_customer.customer_tier
     # all declare scd_type2.

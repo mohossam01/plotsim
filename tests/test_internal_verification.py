@@ -1,4 +1,4 @@
-"""Internal verification tests — mission: plotsim-mission-internal-verification-tests.
+"""Internal verification tests.
 
 White-box tests that import internal plotsim modules directly and verify each
 pipeline stage produces mathematically correct intermediate results. Companion
@@ -272,10 +272,10 @@ class TestGaussianCopula:
         return ma, mb
 
     def test_3a_identity_correlation_preserves_marginal(self):
-        """M127b: ``apply_correlations`` with cholesky_L=I draws independent
+        """Identity-correlation copula path: ``apply_correlations`` with cholesky_L=I draws independent
         marginals from its own ``rng.standard_normal`` rather than passing
         through caller-supplied ``independent`` values. The contract under
-        the new flip is that the OUTPUT marginal still matches each metric's
+        the copula flip is that the OUTPUT marginal still matches each metric's
         distribution (KS test) — not that the cells equal the caller's
         independent draws.
         """
@@ -306,10 +306,10 @@ class TestGaussianCopula:
         # KS test: the output marginals must still match each metric's
         # distribution. Identity correlation means no cross-coupling, so
         # the two columns should each look like an independent draw from
-        # their own marginal. M127b's Gaussian-space tail clamp causes
+        # their own marginal. The copula path's Gaussian-space tail clamp causes
         # ~0.005 KS statistic on bounded-support beta marginals at
         # n=1000; threshold 0.001 keeps the test as a regression guard
-        # while accepting the new-copula's documented tail-clip behavior.
+        # while accepting the copula path's documented tail-clip behavior.
         from plotsim.metrics import _get_scipy_dist
 
         dist_a = _get_scipy_dist(ma, ca)
@@ -702,7 +702,7 @@ def _dim_entity_table_with_fk(name: str = "dim_company", fk_col: str = "plan_id"
 class TestDimensionConstruction:
     def test_6a_fk_distribution_is_non_degenerate(self):
         """Multi-row reference dim + ≥100 entities ⇒ FK column has multi-value
-        distribution (regression guard on FIX-04 row-0 collapse).
+        distribution. Regression guard: an earlier FK-sampling path collapsed all rows to the first reference value.
         """
         plan_tbl = _dim_reference_table()
         company_tbl = _dim_entity_table_with_fk()
@@ -782,7 +782,7 @@ class TestDimensionConstruction:
 def _bare_psd_config(pairs: list[CorrelationPair]) -> SimpleNamespace:
     """Minimal duck-typed config carrying only what ``validate_correlation_psd``
     reads. PlotsimConfig itself gates non-PSD correlations at load time
-    (``_cross_reference_integrity`` via F-04), so we can't build the defective
+    (``_cross_reference_integrity``), so we can't build the defective
     matrix through the real model — but the validator is designed to run
     against the same shape, which is all we need here.
     """
@@ -798,11 +798,11 @@ def _bare_psd_config(pairs: list[CorrelationPair]) -> SimpleNamespace:
 
 class TestValidationLayer:
     def test_7a_psd_validator_returns_no_issues_after_projection(self):
-        """M111: triangle-inequality-violating correlations are auto-corrected
+        """Triangle-inequality-violating correlations are auto-corrected
         via Higham nearest-PD projection, not reported as errors.
 
-        Pre-M111 (FIX-F04) the validator returned one error issue for any
-        non-PD matrix. Under M111, ``validate_correlation_psd`` runs the
+        Regression guard: an earlier validator returned one error issue for any
+        non-PD matrix. Under the current path, ``validate_correlation_psd`` runs the
         projection and returns ``[]`` for any matrix that successfully
         projects (the warning is emitted by the load-time pydantic
         validator on ``PlotsimConfig``, not by this re-check). An issue

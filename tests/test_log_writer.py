@@ -1,9 +1,9 @@
-"""0.6-M14b — Log-file writer tests.
+"""Log-file writer tests.
 
 Covers the full mission's acceptance criteria:
 
   * ``Table.log_format = None`` (default) — no ``.log`` file written
-    for that event table; pre-M14b output byte-identical.
+    for that event table; CSV output is byte-identical to the no-log lane.
   * ``Table.log_format = "<template>"`` — exactly one ``.log`` file
     written for that event table; one row of the event table → one
     line in the log; placeholders resolve to column values.
@@ -15,7 +15,7 @@ Covers the full mission's acceptance criteria:
   * Event table CSV/Parquet still emitted alongside the log.
   * Determinism: same input + same template → byte-identical log.
   * Validators: ``log_format`` / ``log_filename`` rejected on non-
-    event tables (mirror M9c ``cdc`` validator pattern).
+    event tables (same validator pattern as fact-side CDC).
   * ``log_filename`` set without ``log_format`` rejected (filename
     alone produces no output).
   * Path sandbox: ``log_filename`` containing ``..`` or absolute
@@ -30,20 +30,16 @@ from __future__ import annotations
 import json
 import warnings
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pytest
 import yaml
 from pydantic import ValidationError
 
-from plotsim import (
-    PlotsimConfig,
-    SurrogateKeyWarning,
-    create,
-    generate_tables_with_state,
-    load_config,
-    write_tables,
-)
+from plotsim import create, write_tables
+from plotsim.config import PlotsimConfig, SurrogateKeyWarning, load_config
+from plotsim.tables import generate_tables_with_state
 from plotsim.log_writer import write_event_logs
 
 
@@ -64,7 +60,7 @@ def saas_cfg() -> PlotsimConfig:
 
 def _saas_yaml_dict() -> dict:
     with SAAS_YAML.open(encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return cast(dict[Any, Any], yaml.safe_load(f))
 
 
 def _build_cfg_from_dict(d: dict) -> PlotsimConfig:

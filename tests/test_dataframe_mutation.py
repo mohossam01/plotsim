@@ -1,4 +1,4 @@
-"""F3 + F4 regression — vectorized fact-builder dtype + DataFrame mutation (M102).
+"""F3 + F4 regression — vectorized fact-builder dtype + DataFrame mutation.
 
 This file holds the regression tests for two related Phase 1 fixes:
 
@@ -42,7 +42,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from plotsim import generate_tables, load_config, write_tables
+from plotsim import generate_tables, write_tables
+from plotsim.config import load_config
 from plotsim.config import SurrogateKeyWarning
 
 

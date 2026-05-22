@@ -1,7 +1,7 @@
 """Interpreter translation tests.
 
-Mirrors the acceptance criteria in mission-115-builder.md ::Interpreter::
-section. Each test pinpoints one translation rule (recipe pick, override
+Covers the interpreter translation rules end-to-end.
+Each test pinpoints one translation rule (recipe pick, override
 threading, schema vocabulary, FK/PK convention) so a regression localises
 to the exact step that broke.
 
@@ -207,7 +207,7 @@ def test_amount_with_low_ratio_picks_beta():
     assert m.params == AMOUNT_BETA_PARAMS
 
 
-# ── 0.6-M6: explicit per-metric distribution choice ────────────────────────
+# ── Explicit per-metric distribution choice ────────────────────────
 
 
 def test_explicit_distribution_passes_through_to_metric():
@@ -806,10 +806,10 @@ def test_static_column_string_value_dtype_string():
 
 
 def test_segment_count_column_translates_to_pool_cohort_size():
-    """M117: ``segment.count`` column type translates to a PoolSource. The
-    pre-M117 ``derived:size`` source emitted ``Entity.size`` per row, which
-    was always 1 after expansion — losing the cohort population the column
-    is meant to carry. Now the column carries a ``pool:cohort_size`` source
+    """``segment.count`` column type translates to a PoolSource carrying cohort size.
+    Regression guard: an earlier ``derived:size`` source emitted ``Entity.size`` per row, which
+    was always 1 after expansion, losing the cohort population the column
+    is meant to carry. The current column carries a ``pool:cohort_size`` source
     plus a value_pool keyed by every expanded entity name."""
     cfg = interpret(_saas_like_input())
     dim = next(t for t in cfg.tables if t.name == "dim_company")

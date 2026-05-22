@@ -1,4 +1,4 @@
-"""Output fidelity tests (mission: plotsim-mission-output-fidelity-tests).
+"""Output fidelity tests.
 
 Black-box verification that plotsim's CSV output honors the statistical
 properties declared in config. Every test reads the config, generates via
@@ -18,15 +18,15 @@ can't leak into Pearson); lag keeps the template's declared archetypes
 (the driver needs genuine variation for the cross-correlation peak to
 land on lag_periods).
 
-See ``project/missions/plotsim-mission-output-fidelity-tests.md`` for
-the scope, tolerances, and isolation strategy that govern each category.
+Categories below carry their own scope, tolerances, and isolation
+strategy as inline notes on the test class.
 """
 
 from __future__ import annotations
 
 import copy
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -173,8 +173,8 @@ def _metric_series(tables: dict[str, pd.DataFrame], metric: str) -> np.ndarray:
     df = tables["fct_metric"]
     col = df[metric]
     if col.dtype == object:
-        return col.to_numpy()
-    return col.to_numpy()
+        return cast(np.ndarray, col.to_numpy())
+    return cast(np.ndarray, col.to_numpy())
 
 
 # --- Category 1 — Distribution fidelity --------------------------------------
@@ -521,7 +521,7 @@ class TestMCARFidelity:
 
 def _load_template_dict(name: str) -> dict:
     with TEMPLATES[name].open("r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return cast(dict[Any, Any], yaml.safe_load(f))
 
 
 def _override_archetypes_to_plateau(
@@ -626,11 +626,11 @@ def _correlation_cases() -> list[tuple[str, str, str, float, bool]]:
     """Enumerate (template, metric_a, metric_b, coefficient, involves_poisson)
     for every configured correlation in every bundled template.
 
-    Pre-F-06 the parametrization also carried a ``cholesky_bug_hit`` flag
-    that routed affected pairs to xfail; F-06 aligned the pre-computed
-    Cholesky factor with the toposort order that ``apply_correlations``
-    actually consumes, so every configured pair on every template now
-    lands on the right metrics regardless of ``causal_lag`` presence.
+    The parametrization runs every configured pair against the delivered
+    Cholesky factor: that factor is built in the toposort order that
+    ``apply_correlations`` consumes, so every configured pair lands on
+    the intended metrics regardless of ``causal_lag`` presence on the
+    template.
     """
     cases: list[tuple[str, str, str, float, bool]] = []
     for name, _ in TEMPLATES.items():
@@ -656,11 +656,11 @@ def _correlation_cases() -> list[tuple[str, str, str, float, bool]]:
 class TestCorrelationRegression:
     """Every configured correlation pair across all templates is delivered.
 
-    Independent verification that the Gaussian-copula F-01 fix + the
-    F-06 Cholesky-ordering fix together land every configured pair on
+    Independent verification that the Gaussian-copula path plus the
+    Cholesky-ordering invariant together land every configured pair on
     the intended metrics, including configs with ``causal_lag``
-    (saas, hr) where F-06's pre-fix bug silently shifted correlations
-    to wrong pairs.
+    (saas, hr) where a misaligned Cholesky factor would silently shift correlations
+    to wrong pairs. Regression guard: pre-existing Cholesky misalignment broke ``causal_lag`` configs.
     """
 
     @pytest.mark.parametrize(
@@ -691,9 +691,9 @@ class TestCorrelationRegression:
                 joint["b"].astype(float),
             )[0, 1]
         )
-        # M111 nearest-PD projection may have adjusted ``coeff`` at load
-        # time on non-PD templates (M112 restored saas/hr/marketing's
-        # original intended pairs that are slightly non-PD). Compare to
+        # Higham nearest-PD projection may have adjusted ``coeff`` at load
+        # time on non-PD templates (the bundled saas/hr/marketing configs carry
+        # slightly non-PD pairs by design). Compare to
         # the *delivered* coefficient, not the raw YAML one.
         # ``_correlation_adjustments`` is a list of dicts mirroring the
         # manifest's per-pair records.
@@ -708,11 +708,11 @@ class TestCorrelationRegression:
         # whose base_mean ≠ 0.5, so a single plateau level cannot keep
         # every metric inside ``value_range`` without clamping, and the
         # ~2% tail clamping attenuates observed Pearson by ~0.1. The
-        # engine-direct R-01 test accepts ±0.10 for the same copula.
+        # engine-direct correlation-pair test accepts ±0.10 for the same copula.
         # We honor the mission's poisson tolerance (±0.15) and raise
         # the continuous tolerance to ±0.14 to absorb value_range
-        # clamping plus the M127b copula reformulation's slight tail
-        # attenuation — both are tighter than the raw R-01 envelope and
+        # clamping plus the copula path's slight tail
+        # attenuation — both are tighter than the engine-direct envelope and
         # still reject any multi-tenth regression of the copula.
         tol = 0.15 if poisson else 0.14
         assert abs(observed - delivered) < tol, (
@@ -842,9 +842,9 @@ class TestLagRegression:
         # pair that output-level Pearson cannot resolve: driver
         # autocorrelation at lag 1 is near 1 and absence_rate is beta with
         # value_range clamping, so r(k=0) and r(k=1) differ by <0.02.
-        # Engine lag correctness IS asserted by R-11/R-12/R-13 in
+        # Engine lag correctness IS asserted directly in
         # test_metrics.py via the direct API. retail and marketing lag=1
-        # cases pass cleanly post-M127b.
+        # cases pass cleanly under the copula path.
         if (template, driver, target, lag) == ("hr", "engagement_index", "absence_rate", 1):
             request.applymarker(
                 pytest.mark.xfail(
@@ -852,7 +852,7 @@ class TestLagRegression:
                         "Output-level Pearson cannot distinguish lag=1 from "
                         "lag=0 for hr:engagement_index→absence_rate (driver "
                         "autocorr near 1, beta target with value_range clamp). "
-                        "Engine lag verified via R-11/R-12/R-13 in test_metrics.py."
+                        "Engine lag verified directly in test_metrics.py."
                     ),
                     strict=True,
                     run=True,
@@ -923,7 +923,7 @@ class TestLagRegression:
         )
 
 
-# --- Category 7 — Archetype separability (F-03) ------------------------------
+# --- Category 7 — Archetype separability ------------------------------------
 
 
 def _time_series_per_entity(
@@ -977,9 +977,9 @@ class TestArchetypeSeparability:
     """At least one of (slope, AUC, midpoint, std) separates each archetype
     pair in the SaaS template at p < 0.01 (Welch's t-test).
 
-    Resolves F-03: archetype-distinguishability was parked because slope
+    Guards archetype distinguishability: in earlier serial paths slope
     alone could not separate ``expansion_champion`` from ``steady_grower``.
-    Expected to pass with the minimal feature set {slope, midpoint_value};
+    The minimal feature set {slope, midpoint_value} restores separation;
     if any pair fails all four features it is an engine-level regression
     in archetype distinctness, not a test weakness.
     """
@@ -1022,7 +1022,7 @@ class TestArchetypeSeparability:
 
         # Map entity_id → archetype. dim_company rows correspond 1:1 with
         # config.entities (one row per Entity, in declaration order).
-        # M106: SCD Type 2 expansion holds multiple versions per entity, so
+        # SCD Type 2 expansion holds multiple versions per entity, so
         # dedupe by entity PK first — first-version-wins preserves
         # config.entities ordering (expand_scd_dims iterates entities in
         # config order and emits versions sequentially per entity).

@@ -1,9 +1,9 @@
-"""0.6-M14a — Denormalization mode tests.
+"""Denormalization mode tests.
 
 Covers the full mission's acceptance criteria:
 
-  * ``OutputConfig.denormalized: false`` (default) — output byte-
-    identical to pre-M14a (no ``*_wide`` files written).
+  * ``OutputConfig.denormalized: false`` (default) — output matches
+    the normalized-only layout (no ``*_wide`` files written).
   * ``OutputConfig.denormalized: true`` — every fact table emits
     ``<fct_name>_wide.{csv|parquet}`` alongside the normalized
     output. Normalized files still emitted untouched.
@@ -23,19 +23,15 @@ from __future__ import annotations
 
 import warnings
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pytest
 import yaml
 
-from plotsim import (
-    PlotsimConfig,
-    SurrogateKeyWarning,
-    create,
-    generate_tables_with_state,
-    load_config,
-    write_tables,
-)
+from plotsim import create, write_tables
+from plotsim.config import PlotsimConfig, SurrogateKeyWarning, load_config
+from plotsim.tables import generate_tables_with_state
 from plotsim.config import OutputConfig
 from plotsim.denormalize import denormalize_fact_tables
 
@@ -64,7 +60,7 @@ def saas_run(saas_cfg):
 
 def _saas_yaml_dict() -> dict:
     with SAAS_YAML.open(encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return cast(dict[Any, Any], yaml.safe_load(f))
 
 
 def _build_cfg_from_dict(d: dict) -> PlotsimConfig:
@@ -272,7 +268,7 @@ def test_write_tables_on_produces_wide_csv_per_fact(tmp_path, saas_cfg):
 
 def test_write_tables_normalized_byte_identical_when_flag_off(tmp_path, saas_cfg):
     """Off-by-default invariant: writing with denormalized=False
-    must produce the same normalized files as a pre-M14a baseline.
+    must produce the same normalized files whether the field is omitted or set explicitly to False.
     We assert by comparing a write with explicit False to a write
     with the field omitted (default)."""
     rng = np.random.default_rng(saas_cfg.seed)
@@ -385,7 +381,7 @@ def test_builder_output_denormalized_passthrough():
 
 def test_builder_output_denormalized_default_false():
     """Without ``denormalized`` in the builder output dict, default
-    is False — preserves pre-M14a builder behaviour."""
+    is False — preserves the off-by-default builder contract."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         cfg = create(**_builder_kwargs(output="csv"))

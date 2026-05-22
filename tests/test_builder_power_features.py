@@ -1,7 +1,6 @@
-"""M122 — bridges, quality injection, holdout, entity_features.
+"""Power-user features: bridges, quality injection, holdout, entity_features.
 
-Covers the AC subsets in
-``project/missions/mission-122-builder-feature-parity.md``:
+Covers the acceptance subsets for these features:
 
   * ``quality`` list translates to ``QualityConfig.quality_issues`` (all
     five issue types; column omitted on duplicate_rows / late_arrival).
@@ -12,7 +11,7 @@ Covers the AC subsets in
   * ``bridges`` list translates to ``BridgeTableConfig`` entries with
     correct cardinality, FK references, driver validation, and column
     translation.
-  * Omitting any feature → identical to pre-M122 default config (engine
+  * Omitting any feature → identical to the bare default config (engine
     sees ``enabled=false`` / empty list).
 """
 
@@ -35,7 +34,7 @@ def _explicit_input(**overrides: Any) -> dict[str, Any]:
     the engine's per_period rejection).
     """
     base: dict[str, Any] = {
-        "about": "M122 power features",
+        "about": "power features",
         "unit": "company",
         "window": {"start": "2024-01", "end": "2024-12"},
         "metrics": [
@@ -325,7 +324,7 @@ def test_bridge_inverse_cardinality_rejected():
 
 
 def test_combined_power_features_all_enabled():
-    """Mission AC: every feature must be opt-in independent. Combined use
+    """Every feature must be opt-in independent. Combined use
     must validate clean (modulo engine-side mutex rules — quality with
     entity_features is rejected by the engine, but this test pairs
     bridges + holdout + entity_features without quality).
@@ -341,7 +340,7 @@ def test_combined_power_features_all_enabled():
 
 
 def test_no_power_features_yields_pre_m122_defaults():
-    """Omitting every M122 field reproduces the engine's pre-M122 defaults."""
+    """Omitting every power-features field reproduces the engine's bare defaults. Regression guard: opt-in fields must default to disabled."""
     cfg = _create()
     assert cfg.bridges == []
     assert cfg.quality.quality_issues == []
@@ -387,7 +386,9 @@ def test_builder_manifest_default_preserves_include_true():
 def test_builder_manifest_include_false_skips_manifest_write(tmp_path):
     """End-to-end: writer honors ``ManifestConfig.include=False`` and
     omits ``manifest.json`` from the output directory."""
-    from plotsim import build_manifest, generate_tables_with_state, write_tables
+    from plotsim import write_tables
+    from plotsim.manifest import build_manifest
+    from plotsim.tables import generate_tables_with_state
 
     cfg = _create(manifest={"include": False})
     tables, state = generate_tables_with_state(cfg)

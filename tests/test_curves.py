@@ -1,4 +1,4 @@
-"""Tests for plotsim.curves — Mission 002 acceptance criteria."""
+"""Tests for plotsim.curves — curve registry and segment evaluator."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from plotsim import load_config
+from plotsim.config import load_config
 from plotsim.curves import (
     CURVE_REGISTRY,
     compound,

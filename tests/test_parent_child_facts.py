@@ -1,4 +1,4 @@
-"""0.6-M18 — parent/child fact grain.
+"""Parent/child fact grain.
 
 A ``per_parent_row``-grain child fact fans out from each row of a
 parent fact. The parent is either a ``variable``-grain fact (row count
@@ -21,7 +21,7 @@ Tests cover:
   5. **Budget estimator** — fan-out contributes to the estimated row
      count surfaced in the stderr summary.
   6. **Backwards compatibility** — configs without per_parent_row
-     tables produce output byte-identical to pre-M18.
+     tables produce output byte-identical to the legacy non-parent-child baseline.
   7. **Vehicle config** — the ``tests/configs/orders_template.yaml`` vehicle
      produces a working parent/child config end-to-end.
 """
@@ -258,7 +258,7 @@ def test_per_parent_row_requires_paired_fields():
 
 
 def test_explicit_parent_fk_on_child_rejected():
-    """0.6-M18 Fix 1: per_parent_row children can't declare ref.fct_<parent>.
+    """Per_parent_row children can't declare ref.fct_<parent>.
 
     Use a column name distinct from the parent's PK so the regex
     matches the explicit-FK rule rather than the column-name collision
@@ -294,7 +294,7 @@ def test_explicit_parent_fk_on_child_rejected():
 
 
 def test_child_column_name_collision_with_parent_pk_rejected():
-    """0.6-M18 Fix 1: user can't declare a child column that collides
+    """User can't declare a child column that collides
     with the synthesized parent FK column name."""
     with pytest.raises(ValidationError, match="collides with the auto-synthesized"):
         _orders_config(
@@ -476,15 +476,15 @@ def test_budget_estimator_accounts_for_child_fanout():
 
 
 def test_config_without_per_parent_row_unchanged():
-    """A config with no per_parent_row table generates pre-M18 output.
+    """A config with no per_parent_row table generates output identical to the legacy non-parent-child baseline.
 
     Sanity check: the bundled saas / hr / retail templates still load,
-    validate, and generate without invoking any M18 surface.
+    validate, and generate without invoking any parent-child surface.
     """
     cfg = load_template("saas")
     # Generate to confirm the path still works; we don't need the
     # resulting tables — the assertion is about config-level grain
-    # composition (no M18 surface present).
+    # composition (no parent-child surface present).
     generate_tables(cfg)
     grains = {t.grain for t in cfg.tables}
     assert "per_parent_row" not in grains
@@ -511,7 +511,7 @@ def test_orders_template_loads_and_generates():
 
 
 def test_parent_fk_column_auto_synthesized_first():
-    """0.6-M18 Fix 1: synthesized parent FK column appears first in child output."""
+    """Synthesized parent FK column appears first in child output."""
     cfg = _orders_config()
     tables = generate_tables(cfg)
     cols = list(tables["fct_order_items"].columns)
@@ -523,7 +523,7 @@ def test_parent_fk_column_auto_synthesized_first():
 
 
 def test_variable_grain_fact_builds_without_driver_host_fact():
-    """0.6-M18 Fix 2: the driver metric for a variable-grain fact does
+    """The driver metric for a variable-grain fact does
     NOT need to be projected onto another fact column. The variable
     builder reads from entity_metrics directly.
 
@@ -554,7 +554,7 @@ def test_variable_grain_fact_builds_without_driver_host_fact():
     assert len(tables["fct_orders"]) > 0
 
 
-# --- 8. Sibling-fact references (0.6-M18 Fix 3) -----------------------------
+# --- 8. Sibling-fact references -----------------------------
 
 
 def _orders_with_returns_config(**overrides: Any) -> PlotsimConfig:
@@ -720,7 +720,7 @@ def test_variable_grain_fact_with_scd2_entity_dim():
     """Regression: variable-grain fact builder must handle an SCD2-expanded
     per_entity dim.
 
-    Pre-fix the variable-grain builder assumed
+    Regression guard: an earlier variable-grain builder assumed
     ``len(dim_<entity>) == n_entities``. SCD2 expansion produces one
     row per tier-band crossing per entity (so n_rows > n_entities),
     which tripped a RuntimeError at
@@ -809,7 +809,8 @@ def test_variable_grain_fact_with_scd2_entity_dim():
 
 def test_orders_template_manifest_has_parent_child_relation():
     """The manifest carries one parent_child_relations record per child."""
-    from plotsim import build_manifest, generate_tables_with_state
+    from plotsim.manifest import build_manifest
+    from plotsim.tables import generate_tables_with_state
 
     cfg = create_from_yaml(CONFIGS_DIR / "orders_template.yaml")
     rng = np.random.default_rng(cfg.seed)

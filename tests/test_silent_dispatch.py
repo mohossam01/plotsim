@@ -1,25 +1,25 @@
-"""F14 regression — silent-dispatch audit (M102).
+"""Silent-dispatch audit: every isinstance ladder over the parsed-source Union raises on unhandled types.
 
-Mission 100 named ``_build_per_period_fact`` (``tables.py:644``) as a
+``_build_per_period_fact`` (``tables.py:644``) was historically a
 silent-dispatch site: an isinstance ladder over the parsed-source
 Union with an ``else: row[col.name] = None`` fall-through. An
 unhandled source type produced a column of ``None`` values with no
-signal to the user — same bug class as F1's ``_resolve_event_row``
+signal to the user — same bug class as the historical ``_resolve_event_row``
 fallback to ``candidates.iloc[0]``.
 
-F14 sweep audited every isinstance ladder over the parse_source
+The audit covered every isinstance ladder over the parse_source
 Union in ``plotsim/`` and confirmed the existing raises in
 ``_resolve_fact_cell`` (``tables.py:574``) and the per-entity /
 sub-entity / reference dim builders in ``plotsim/dimensions.py``.
 Two silent-fallback sites were converted to explicit raises in
 ``tables.py``:
 
-* ``_build_per_period_fact`` outer ``else`` (line 698 pre-fix) →
+* ``_build_per_period_fact`` outer ``else`` →
   raises ``TypeError`` naming the column, source, and source-class.
 * ``_build_proportional_event`` deterministic-dispatch outer
-  ``else`` (line 995 pre-fix) → raises ``TypeError``. The inner
-  ``DerivedSource.field`` unhandled branch (line 993 pre-fix) was
-  also converted; it now raises ``ValueError`` naming the bad
+  ``else`` → raises ``TypeError``. The inner
+  ``DerivedSource.field`` unhandled branch is
+  also converted to an explicit raise: ``ValueError`` names the bad
   field.
 
 Tests:
@@ -27,18 +27,18 @@ Tests:
 * ``test_per_period_fact_raises_on_unhandled_source_type`` —
   per_period fact column with ``source: "derived:nonsense"``
   (DerivedSource is not in the per_period_fact dispatch ladder).
-  Post-fix raises ``TypeError`` with the column name.
+  Raises ``TypeError`` with the column name. Regression guard: an earlier per_period fact builder silently filled unhandled source types with ``None``.
 * ``test_event_builder_raises_on_unhandled_source_type`` —
   proportional-event column with ``source: "metric:m1"`` (
   MetricSource is not in the deterministic-event dispatch and is
-  not classified as stochastic). Post-fix raises ``TypeError``.
+  not classified as stochastic). Raises ``TypeError``. Regression guard: the deterministic-event dispatch ladder previously had a silent ``None`` fallback for unhandled sources.
 * ``test_event_builder_raises_on_unrecognized_derived_field`` —
   event column with ``source: "derived:nonsense"`` (
   DerivedSource only handles ``entity_id`` / ``date_key`` on event
-  tables). Post-fix raises ``ValueError`` naming the bad field.
+  tables). Raises ``ValueError`` naming the bad field. Regression guard: an unrecognized ``DerivedSource.field`` on an event column previously produced a column of ``None``.
 * ``test_resolve_fact_cell_existing_raise_unaffected`` —
-  ``_resolve_fact_cell`` already raised on unhandled cases pre-F14;
-  confirm the F14 sweep didn't regress it.
+  ``_resolve_fact_cell`` already raises on unhandled cases;
+  this test confirms the silent-dispatch audit didn't regress it.
 """
 
 from __future__ import annotations
@@ -127,7 +127,7 @@ def _base_config(
             Column(name="m1", dtype="float", source="metric:m1"),
         ],
     )
-    # Per-period fact (no entity axis) — the F14 silent-dispatch target.
+    # Per-period fact (no entity axis) — the silent-dispatch target.
     fct_per_period_columns = [
         Column(name="date_key", dtype="id", source="fk:dim_date.date_key"),
         Column(name="m1_avg", dtype="float", source="metric:m1"),
@@ -190,8 +190,8 @@ def _base_config(
 
 
 def test_per_period_fact_raises_on_unhandled_source_type():
-    """A DerivedSource on a per_period fact column hits the F14
-    raise — pre-F14 it silently filled the column with None."""
+    """A DerivedSource on a per_period fact column hits the explicit
+    raise. Regression guard: an earlier builder silently filled the column with ``None`` when it saw an unhandled source type."""
     cfg = _base_config(
         extra_per_period_columns=[
             Column(
@@ -213,10 +213,10 @@ def test_per_period_fact_raises_on_unhandled_source_type():
 
 
 def test_event_builder_raises_on_unhandled_source_type():
-    """A MetricSource on a proportional event column hits the F14
+    """A MetricSource on a proportional event column hits the
     outer-else raise. ``_is_stochastic`` does not classify
     MetricSource as stochastic, so it falls into the deterministic
-    dispatch and triggers the silent fallback pre-F14."""
+    dispatch. Regression guard: an earlier deterministic-event path silently fell back to ``None`` here."""
     cfg = _base_config(
         extra_event_columns=[
             Column(name="m1_snap", dtype="float", source="metric:m1"),
@@ -235,8 +235,8 @@ def test_event_builder_raises_on_unhandled_source_type():
 
 def test_event_builder_raises_on_unrecognized_derived_field():
     """``DerivedSource.field`` is only ``entity_id`` / ``date_key`` on
-    event tables. Anything else used to silently produce a column
-    of None; F14 raises."""
+    event tables. An unrecognized field raises immediately. Regression guard: anything else used to silently produce a column
+    of ``None``."""
     cfg = _base_config(
         extra_event_columns=[
             Column(
@@ -258,8 +258,8 @@ def test_event_builder_raises_on_unrecognized_derived_field():
 
 
 def test_resolve_fact_cell_existing_raise_unaffected():
-    """``_resolve_fact_cell`` already raised on unhandled sources
-    pre-F14; confirm F14 didn't regress it. Construction: a
+    """``_resolve_fact_cell`` raises on unhandled sources
+    even after the silent-dispatch audit. Regression guard: a
     per_entity_per_period fact column with a ``derived:bogus``
     source still raises a clear ValueError."""
     metrics = [

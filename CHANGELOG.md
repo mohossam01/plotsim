@@ -5,168 +5,200 @@ All notable changes to plotsim are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0]
 
-### Changed
-
-- **Bundled template catalog refreshed.** `plotsim.list_templates()`
-  now returns exactly six domain templates: `banking`, `health`,
-  `hr`, `marketing`, `retail`, `saas`. Each is schema-realistic
-  (real column topology and FK shapes for the domain), output-
-  realistic (pool, range, distribution, correlation, and seasonality
-  choices match the domain's real data shape), and feature-deep —
-  every template exercises SCD2, lifecycle stages, 3+ correlations,
-  causal lag, seasonality, and 2 event tables; CDC on the relevant
-  fact for each domain; per-metric treatment cohorts on `marketing`
-  and `health`; bridge tables on `hr`, `retail`, `banking`, and
-  `health`; parent/child fact grain on `retail`, `banking`, and
-  `health`; cross-fact FK on `retail` and `health`; geo bundle on
-  `retail`, `banking`, and `health`; narrative columns on `hr`,
-  `retail`, `banking`, and `health`; heteroscedastic noise on
-  `saas` and `health`; student-t noise on `banking`; holdout splits
-  on `banking` and `health`; sub-entity dim on `saas`; multi-locale
-  on `retail`. The previous catalog of fourteen mixed-purpose
-  templates — `ab_trial`, `bare_minimum`, `cdc_demo`,
-  `crm_billing_overlap`, `education`, `geo_retail`, `lakehouse`,
-  `latency_skew`, `narrative_reviews`, `orders` — has been demoted
-  from public surface: the feature-vehicle YAMLs and `.py`
-  companions for each now live under `tests/configs/` and continue
-  to power the existing feature-coverage test files unchanged.
+A reshaped public API around four named namespaces, a single-call
+pipeline function, six pre-release bug fixes, and a refreshed
+bundled-template catalog.
 
 ### Added
 
-- **Manifest decomposition + regression sections.** The manifest sidecar
-  now records two additional summaries of the engine's realized signal
-  layer. `seasonal_decomposition` snapshots the global per-period
-  seasonal-strength array plus the per-metric and per-entity sensitivity
-  multipliers — a downstream consumer can reproduce the effective
-  seasonal lift at any `(entity, period, metric)` cell without
-  re-reading the source config. `regression_pairs_global` carries
-  pair-wise OLS β + intercept (both directions), r², per-direction
-  residual variance, and the finite-observation count for every
-  declared correlation pair, pooled across all entities;
-  `regression_pairs_by_archetype` provides the same OLS surface
-  restricted to each archetype's entity subset, so consumers can see
-  which archetypes carry the correlation. Configs without
-  `seasonal_effects` emit an empty-sentinel `seasonal_decomposition`
-  (empty list and empty dicts); configs without `correlations` emit
-  empty regression sections. Manifest schema bumps 1.9 → 1.10 for the
-  three additive sections.
-
-- **Per-metric treatment effects.** New optional `target_metric` field
-  on the treatment surface (set on `SegmentInput.treatment` in the
-  builder; mirrored as `Entity.treatment_target_metric` in the engine).
-  When set, the configured `treatment_lift_log_odds` applies only to
-  the named metric's evaluation for treatment-arm entities — every
-  other metric in the same period is drawn identically to its
-  control-arm counterpart. Lets a single intervention be modelled as
-  shifting one outcome (e.g. revenue) while leaving the rest of the
-  metric set as a placebo. Default `null` preserves the prior
-  trajectory-wide behaviour byte-for-byte. Config-time validation
-  rejects target names that don't match any declared metric.
-  Correlated metrics do not inherit the lift via the copula: the
-  residual transform is centred on each metric's own (un-shifted)
-  centre, so the targeted metric shifts and the correlated metric
-  stays at its control distribution. Manifest schema bumps 1.8 → 1.9
-  with the additive `target_metric` field on the per-entity
-  `treatment` and per-cohort `treatment_cohorts` records.
-
-- **Heteroscedastic gaussian noise.** Optional `scale_with_trajectory`
-  flag on `NoiseConfig` (mirror on the builder's `NoiseInput`). When
-  `true`, each cell's gaussian standard deviation becomes
-  `gaussian_sigma × trajectory_position` instead of
-  `gaussian_sigma × |value|` — position-zero cells receive zero
-  gaussian noise, position-one cells receive the full σ. Outlier and
-  MCAR rates are unaffected. Default `false` keeps engine output
-  byte-identical to the magnitude-scaled lane. Manifest schema bumps
-  1.6 → 1.7 with a new optional `noise_config` field populated only
-  when the flag is enabled.
-
-- **Heavy-tailed noise families (Student-t, Laplace).** New
-  `noise_family` field on `NoiseConfig` accepts `"gaussian"` (default,
-  byte-identical to prior behavior), `"student_t"` (with required
-  `degrees_of_freedom`), or `"laplace"`. Heavy-tailed families produce
-  outlier-prone residuals without explicit outlier injection — useful
-  for modeling sensor noise, financial returns, or any domain with
-  fat-tailed observation error. Family dispatch composes orthogonally
-  with `scale_with_trajectory`: the resolved scale is the same for
-  every family, only the sampling distribution differs. Config-time
-  validation rejects `student_t` without `degrees_of_freedom`, rejects
-  `degrees_of_freedom` on other families, and rejects `df < 1`.
-  Builder mirror on `NoiseInput`; preset shorthand always resolves to
-  gaussian. Manifest schema bumps 1.7 → 1.8 — `NoiseConfigInfo` gains
-  `noise_family` and `degrees_of_freedom`, and its emission criterion
-  broadens to "heteroscedastic OR non-default family" so the manifest
-  records the realized noise family whenever it diverges from the
-  historical lane.
-
-- **`pool.<attr>` source on per_entity_per_period facts.** Widens the
-  per-entity value-pool surface to the most common fact grain (one
-  row per entity per period). Two new dispatch handlers —
-  `_fact_scalar_pool` and `_fact_vec_pool` — register against
-  `BuilderKind.PER_ENTITY_PER_PERIOD_FACT_{SCALAR,VECTORIZED}` and
-  draw uniformly from the row's entity's pool list. Pool sources
-  remain rejected on per_period facts (no per-row entity binding),
-  reference dims, and sub-entity dims. Pairs naturally with `cdc:
-  true` on the same fact, so a column like `payment_type:
-  pool.payment_method` now works alongside SCD2 and CDC on a single
-  transactional table.
-
-- **Parent/child fact grain + sibling-fact references.** Three
-  composable patterns for multi-fact stars:
-  - **Header / detail** — a `per_parent_row` child fact fans out
-    deterministically from each parent row. The parent FK column on the
-    child is auto-synthesized from `parent_table` (bridge precedent:
-    user declares the relationship once, engine emits the FK column).
-    Models orders + line items, claims + claim lines, etc.
-  - **Variable-grain parent** — a `variable`-grain fact whose row count
-    is trajectory-driven via a `row_count_driver` metric. Reads the
-    driver directly from the metric layer; no intermediate driver-host
-    fact required (2-table minimum: parent + child).
-  - **Sibling-fact reference** — a second variable-grain fact carries a
-    `ref.<other_fact>` column; the engine resolves it via same-entity-
-    filtered stochastic draw from the referenced fact's PK column.
-    Models orders + returns, orders + selectively-shipped orders, etc.
-  Builder vocabulary: `row_count_driver` / `row_count_scale` (variable
-  parent or sibling), `parent_table` / `children_per_row` (header /
-  detail child). Topological build order across fact dependencies
-  (parent_table edges + `fk:fct_*` column edges). Bundled template
-  `orders` demonstrates all three patterns (`fct_orders` parent,
-  `fct_order_items` child, `fct_returns` sibling). Manifest schema
-  bumps 1.5 → 1.6 with a new `parent_child_relations` list (one record
-  per declared header / detail edge, carrying actual row counts).
-- **Broader feature coverage in bundled domain templates.** The five
-  domain templates (`saas`, `hr`, `retail`, `education`, `marketing`)
-  now demonstrate audit, quality, treatment, and nested-output
-  surfaces that previously lived only in dedicated single-feature
-  templates. `saas` opts into denormalized output (`output.denormalized:
-  true`) and ships a syslog `log_format` on `evt_login`;
-  `retail.fct_purchases` flips `cdc: true` with a paired
-  `null_injection` quality block on `cart_value`;
-  `retail.dim_product_category` adds a nested `struct` column for
-  JSON-flattening exercises; `retail.fct_sessions` carries a 50%
-  `volume_anomaly` spike at period 18 for data-observability training;
-  `marketing.awareness_builder` adds a 50/50 A/B treatment cohort with
-  a 0.5 log-odds lift. All five domain templates gain a top-level
-  `quality:` block with two issue types each.
-- **`crm_billing_overlap` listed in the bundled-templates index.** The
-  multi-source overlap template (shipped previously) was missing from
-  the bundled-templates catalog in `docs/site/feature-reference.md` —
-  documentation parity catch-up.
-- **Section 7 of `feature-reference.md` extended.** "Audit + downstream-
-  pipeline outputs" now covers denormalization, the log-file writer,
-  multi-source overlap mode, and nested struct / array column types,
-  with each row citing its demonstrating bundled template.
+- **`plotsim.run(config, output_dir, *, seed=None, strict=False)`.**
+  Single-call pipeline that mirrors the `plotsim run` CLI: generate,
+  validate, build the ground-truth manifest, and write everything to
+  disk. Returns the resolved output directory. Most users now reach
+  for this instead of chaining `generate_tables` → `build_manifest` →
+  `write_tables` by hand.
+- **Layered public API.** plotsim's public surface is partitioned into
+  four named namespaces. `plotsim` carries workflow functions
+  (`create`, `create_from_yaml`, `list_templates`, `load_template`,
+  `run`, `generate_tables`, `validate`, `write_tables`,
+  `write_single_table`, `write_config_copy`,
+  `write_validation_report`). `plotsim.types` carries typed objects
+  for annotations and `model_copy` mutations (`PlotsimConfig`,
+  `NoiseConfig`, `HoldoutConfig`, `EntityFeaturesConfig`,
+  `OutputConfig`, `EntityOverrides`, `ManifestSchema`,
+  `ValidationReport`). `plotsim.debug` carries cell-lineage tracing
+  tools (`trace_metric_cell`, `TraceResult`, `EntityNotFound`,
+  `PeriodOutOfRange`, `MetricNotFound`). `plotsim.manifest` carries
+  the typed manifest sub-fields for strict-typed consumers
+  (`build_manifest`, `write_manifest`, plus the per-section record
+  classes). Anything outside the four namespaces is internal
+  implementation detail.
+- **`PlotsimConfig.from_yaml(path)` classmethod.** Round-trip loader
+  for the engine-direct config shape; complements
+  `plotsim.create_from_yaml` (builder shape). Used internally by
+  `write_config_copy` so the dumped `config.yaml` re-loads to a
+  model-dump-equal config.
+- **`UserInput.manifest` builder toggle.** New `manifest: {include: …}`
+  block on the builder surface. Set `manifest: {include: false}` to
+  suppress `manifest.json` for microbenchmarks or sandboxed CI runs
+  that don't need the ground-truth payload. Default `true` preserves
+  prior behavior.
+- **Builder `lag.<metric>:periods:<N>` column type.** Builder-friendly
+  spelling for the engine's `lag:<metric>:periods:<N>` source. Mirrors
+  the existing `metric.<name>`, `pool.<attr>`, `faker.<kind>`
+  precedent. Both forms produce the same engine column; the dotted
+  form is the recommended user-facing syntax.
+- **`PoolSource` trajectory mode.** New optional `:trajectory` suffix
+  on pool sources (`pool:<name>:trajectory` engine grammar,
+  `pool.<attr>:trajectory` builder grammar) drives the per-row pool
+  draw from the entity's trajectory position instead of a uniform
+  random choice. Useful for tier columns that should track lifecycle
+  shifts. Default `:uniform` mode is byte-identical to prior
+  behavior.
+- **Per-metric noise overrides.** New `MetricInput.noise` field on the
+  builder (mirrored as `Metric.noise_override` on the engine).
+  Accepts the same dict / preset shorthand as the top-level `noise`
+  block. Lets one fact ship heavy-tail noise (e.g. student-t on
+  transaction amounts) while another ships heteroscedastic gaussian
+  on the same run. Manifest's `NoiseConfigInfo` gains a
+  `per_metric_overrides` child dict so the per-metric realized noise
+  is recoverable.
+- **Bridge self-join support + `directed` flag.** Bridges can now
+  reference the same dim on both endpoints (manager hierarchies,
+  referral graphs). The two FK columns are suffixed `_a` / `_b` so
+  the DataFrame stays well-formed; the sampler excludes each entity
+  from its own candidate pool. New `BridgeInput.directed: bool = True`
+  (and `Bridge.directed` on the engine) controls whether `(A, B)` and
+  `(B, A)` collapse to one row. Under `directed: false` the sampler
+  dedupes via `tuple(sorted([a, b]))`; the per-entity `cardinality.min`
+  floor is best-effort because dedup can drop pairs (the
+  `cardinality.max` ceiling is still enforced).
+- **`BridgeInfo` manifest record.** New `bridges: list[BridgeInfo]`
+  field on `ManifestSchema`, populated from `config.bridges`. Each
+  record carries the bridge name, the `directed` flag, the two dim
+  names, and the realized on-disk association count.
+- **Reference-dim `count` row floor.** `(type=dim, grain=per_reference)`
+  tables now accept `count > 1`. Row count resolves to
+  `max(count, longest_static, 1)`; multi-value static columns cycle
+  via `values[i % len(values)]` to extend cleanly when `count`
+  exceeds the longest configured static.
+- **Manifest schema 1.10 → 1.11.** Picks up the new per-metric noise
+  records, the `BridgeInfo` list, and assorted additive fields.
 
 ### Changed
 
-- **`narrative_reviews` lexicon: cross-segment shared opener pool.**
-  Each band's per-segment opener phrases are concatenated with a
-  shared cross-segment pool of four band-keyed phrases. Bag-of-words
-  classifier accuracy on the held-out entity split drops from 0.90
-  (trivially separable) into the 0.65–0.85 range — preserves the
-  per-archetype speaking style while introducing controlled overlap
-  so the classification challenge isn't a one-line solve.
+- **Holdout and quality combine cleanly.** Configuring both `holdout`
+  and `quality` on the same config no longer raises at load. The
+  engine slices the corrupted fact tables by `date_key`, so both
+  `<fact>_train.<ext>` and `<fact>_holdout.<ext>` carry their
+  proportional share of injected issues. Quality-injection
+  `row_indices` in the manifest are keyed against the unsplit
+  corrupted table (no schema bump).
+- **`plotsim list-templates` returns the six bundled domain
+  templates.** `plotsim.list_templates()` and `plotsim.load_template`
+  cover `banking`, `health`, `hr`, `marketing`, `retail`, `saas`.
+  The previous fourteen-template catalog (`ab_trial`, `bare_minimum`,
+  `cdc_demo`, `crm_billing_overlap`, `education`, `geo_retail`,
+  `lakehouse`, `latency_skew`, `narrative_reviews`, `orders`) is
+  demoted to test fixtures under `tests/configs/` and continues to
+  power the feature-coverage test files unchanged.
+- **`generation_mode` default flipped from `"serial"` to `"auto"`.**
+  Configs that don't pin `generation_mode` resolve to vectorized when
+  the largest single-archetype entity group reaches the threshold (50),
+  serial below. Same `(config, seed)` produces statistically
+  equivalent but **byte-different** output vs. the previous serial
+  default — pin `generation_mode: "serial"` explicitly to preserve
+  pre-flip bytes. (Carried forward.)
+- **Engine submodule docstrings stamped "Internal."** Every module
+  outside the four public namespaces carries an `Internal — not part
+  of the public API` paragraph at the top of its docstring,
+  reinforcing the layering doctrine.
+
+### Fixed
+
+- **`trace_metric_cell` is treatment-aware.** Cell traces for treated
+  entities now match the fact table value when per-metric treatment
+  shifts the target metric — replay threads the treatment kwargs
+  through the prior-entity, target-entity-pre-target, and target-period
+  replay passes so the target-period `_compute_effective_position`
+  sees the same shift the engine sees.
+- **`write_config_copy` round-trips.** The dumped `config.yaml` now
+  re-loads via `PlotsimConfig.from_yaml` to a model-dump-equal
+  config. Restored as part of the layered-API surface.
+- **`trace_metric_cell` resolves per-metric noise.** Noise replay
+  honors the per-metric `noise_override` resolution so traces stay
+  equality-clean under mixed-family noise configs.
+
+### Removed
+
+- **Engine-direct top-level `plotsim` exports.** `from plotsim import
+  PlotsimConfig` (and the prior engine-direct re-exports: `load_config`,
+  `dump_config`, `generate_tables_with_state`, `build_manifest`,
+  `ValidationReport`, the noise presets, `SurrogateKeyWarning`, etc.)
+  raises `ImportError`. Import the types from `plotsim.types`, the
+  manifest helpers from `plotsim.manifest`, and the trace tools from
+  `plotsim.debug`. The supporting engine submodules are unchanged but
+  are documented as internal.
+- **`plotsim.inspect` deprecated.** The module is renamed to
+  `plotsim.debug`. `plotsim.inspect` ships through 0.7.x as a
+  re-exporting shim that emits a `DeprecationWarning` on import. The
+  shim is removed in 0.8.0.
+- **Absolute-path sandbox.** The `--allow-absolute-output` CLI flag,
+  the `allow_absolute_output` parameter on `plotsim.run`, and the
+  `base_dir` parameter on `write_tables` are all gone. The library
+  and the CLI now accept any caller-supplied output path directly;
+  multi-tenant or hosted deployments gate the path choice in the
+  surrounding application. Wrapper scripts that pass
+  `--allow-absolute-output` or `allow_absolute_output=True` need to
+  drop the argument before upgrading.
+- **Engine-direct YAML accepted again.** The CLI accepts both
+  builder-shape and engine-direct YAML; engine-direct configs route
+  through `PlotsimConfig.from_yaml`. The 0.6.x-era rejection was
+  reversed in this release.
+
+### Documentation
+
+- **User-facing docs overhauled.** The mkdocs site is restructured
+  around user decisions instead of engine modules. The User guide is
+  nine decision-oriented pages — getting started, how plotsim works,
+  shaping metrics, connecting metrics, designing tables, filling
+  columns, adding realism, running experiments, and output and
+  scaling — each self-contained with both Python (`create()` kwargs)
+  and YAML (`create_from_yaml` shape) code examples in tabbed blocks.
+  A new Templates section ships one page per bundled domain template
+  (banking, health, HR, marketing, retail, SaaS) describing what each
+  template produces, which features it exercises, and three common
+  customizations. The Cookbook pages for data engineering and data
+  science are rewritten as curated markdown recipes covering pipeline
+  fixtures, output formats, quality injection, holdout splits,
+  treatment cohorts, and ground-truth recovery against the manifest.
+  A new `llms.txt` at the site root carries the public API surface,
+  builder YAML schema, CLI subcommands, template summaries,
+  column-type validity matrix, manifest sections, and determinism
+  contract in one structured plain-text file for LLM ingestion.
+- **End-to-end tutorial notebooks.** The docs site gains a Tutorials
+  section with three notebooks under `docs/site/tutorials/`.
+  `your-first-dataset.ipynb` walks a brand-new user from a
+  from-scratch `create(...)` call to seeing a metric column track its
+  trajectory position in a single chart, plus three single-cell
+  tweaks (correlated metrics, custom archetype, holdout split) that
+  link out to the User guide for depth.
+  `credit-risk-modeling.ipynb` starts from the banking template,
+  narrows the treatment to a single target metric for clean causal
+  inference, turns on entity features with leakage protection,
+  generates, and points at the manifest's `treatment_cohorts`,
+  `regression_pairs_by_archetype`, and `variance_partitions` payloads
+  as the downstream oracle. `retail-analytics-warehouse.ipynb` starts
+  from the retail template, scales it to roughly five million cells,
+  lifts the cell-budget soft cap via `output.cell_budget`, expands
+  the quality block to cover all six engine-supported issue types,
+  and points at the manifest's `quality_injections`, `scd_events`,
+  and `parent_child_relations` payloads as the DQ-framework
+  validation oracle. Every notebook calls the single-step
+  `plotsim.run(...)` pipeline against the released package and carries
+  Binder + Colab launch badges in the first cell.
 
 ## [0.6.1] — 2026-05-08
 

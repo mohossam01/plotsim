@@ -115,7 +115,7 @@ tables:
     grain: "per_reference"
     columns:
       - {name: "course_id", dtype: "id", source: "pk"}
-      # M107: a multi-row catalogue so the bridge_enrollment M:M has more
+      # A multi-row catalogue so the bridge_enrollment M:M has more
       # than one course to associate with. The comma-delimited static
       # source fans out into one row per label (existing engine behavior
       # in ``plotsim.dimensions.build_dim_reference``).
@@ -172,7 +172,7 @@ noise:
   outlier_rate: 0.01
   mcar_rate: 0.01
 
-# M107: many-to-many bridge between students (per_entity) and courses
+# Many-to-many bridge between students (per_entity) and courses
 # (per_reference). Cardinality is trajectory-driven — late-bloomers and
 # steady-learners (high mean trajectory positions) enrol in more
 # courses; the at_risk_cohort (low position) enrols in fewer. The

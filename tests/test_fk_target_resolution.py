@@ -1,25 +1,25 @@
-"""0.6-M19 — FK-target resolution across three call sites.
+"""FK-target resolution across three call sites.
 
 Three independent fixes that all share the same shape: resolve a
 referenced column by its FK target, not by literal name match.
 
   1. **Cross-dim FK uniform draw on variable-grain facts**
-     (``_emit_proportional_rows``). Pre-fix, a fact column FKing
+     (``_emit_proportional_rows``). The regression guard: a fact column FKing
      into a true reference dim (no entity back-link) fell through
      to ``parent.iloc[0]`` — every row referenced the same dim
-     row. Fixed: uniform RNG draw across the dim.
+     row. Current behavior: uniform RNG draw across the dim.
 
   2. **CDC date-FK column resolution** (``_apply_cdc_audit_columns``).
-     Pre-fix, the audit-column augmentation looked for a literal
+     The regression guard: the audit-column augmentation could look only for a literal
      ``date_key`` column on the fact. Facts whose date column was
-     renamed (e.g. ``billing_period``) silently lost CDC. Fixed:
+     renamed (e.g. ``billing_period``) silently lost CDC. Current behavior:
      resolve via ``_find_date_fk_column``.
 
   3. **partition_by FK-target resolution** (``OutputConfig`` +
-     ``write_single_table``). Pre-fix, ``partition_by: date_key``
+     ``write_single_table``). The regression guard: ``partition_by: date_key``
      required a literal ``date_key`` column on every fact that
      should partition. Facts with renamed date columns silently
-     wrote single files. Fixed: literal match takes precedence,
+     wrote single files. Current behavior: literal match takes precedence,
      FK target is the fallback at both config-validation and
      write time.
 """
@@ -33,13 +33,9 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from plotsim import (
-    build_manifest,
-    create,
-    generate_tables,
-    generate_tables_with_state,
-    write_tables,
-)
+from plotsim import create, generate_tables, write_tables
+from plotsim.manifest import build_manifest
+from plotsim.tables import generate_tables_with_state
 from plotsim.builder import create_from_yaml
 from plotsim.config import PlotsimConfig
 
@@ -47,13 +43,13 @@ from plotsim.config import PlotsimConfig
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# --- Fix #3: cross-dim FK uniform draw on variable-grain facts -------------
+# --- Cross-dim FK uniform draw on variable-grain facts ---------------------
 
 
 def _orders_with_payment_dim_config(**overrides: Any) -> PlotsimConfig:
     """Variable-grain ``fct_orders`` with a cross-dim FK into a true
     reference dim (no entity back-link). This is the configuration
-    shape that pre-fix collapsed onto ``parent.iloc[0]``: ``back_link``
+    shape that the regression guard exercises against ``parent.iloc[0]`` collapse: ``back_link``
     in ``_emit_proportional_rows`` is None because ``dim_payment_method``
     has no column FKing back to ``dim_customer``.
     """
@@ -134,12 +130,12 @@ class TestVariableGrainCrossDimFKUniformDraw:
         valid_ids = set(dim_payment["payment_method_id"].tolist())
         observed = set(fct_orders["payment_method_id"].tolist())
         assert observed.issubset(valid_ids), f"observed FK values {observed - valid_ids} not in dim"
-        # Pre-fix behavior would collapse every row onto a single
-        # dim PK. Post-fix, with 5 dim rows and ~hundreds of fact
+        # The regression-guard target: collapse of every row onto a single
+        # dim PK. With 5 dim rows and ~hundreds of fact
         # rows, the empirical span must be > 1.
         assert len(observed) > 1, (
             "cross-dim FK on variable-grain fact collapsed onto a "
-            "single dim row (pre-M19 behavior); expected uniform "
+            "single dim row (regression guard for a historical collapse); expected uniform "
             "draw across the dim"
         )
 
@@ -174,14 +170,14 @@ class TestVariableGrainCrossDimFKUniformDraw:
         )
 
 
-# --- Fix #4: CDC date-FK column resolution ---------------------------------
+# --- CDC date-FK column resolution -----------------------------------------
 
 
 def _cdc_with_renamed_date_fk_config(**overrides: Any) -> PlotsimConfig:
     """Like the cdc_demo template but the fact's date FK column is
     named ``billing_period`` instead of the literal ``date_key``.
-    Pre-fix, ``_apply_cdc_audit_columns`` looked for ``date_key`` on
-    the DataFrame and silently skipped — the fact emitted without
+    The regression guard: ``_apply_cdc_audit_columns`` could look only for ``date_key`` on
+    the DataFrame and skip silently — leaving the fact emitted without
     ``_inserted_at`` / ``_updated_at`` / ``_op`` columns.
     """
     base: dict[str, Any] = {
@@ -280,7 +276,7 @@ class TestCDCRenamedDateFK:
         assert (written["_op"] == "I").all()
 
 
-# --- Fix #5: partition_by FK-target resolution -----------------------------
+# --- partition_by FK-target resolution -------------------------------------
 
 
 pq = pytest.importorskip("pyarrow.parquet")
@@ -289,8 +285,8 @@ pq = pytest.importorskip("pyarrow.parquet")
 def _orders_template_parquet_partitioned(tmp_path: Path) -> PlotsimConfig:
     """Orders template with parquet output + partition_by: date_key.
     The template's ``fct_orders`` declares ``order_date`` (ref.dim_date)
-    rather than a literal ``date_key`` column — exactly the case the
-    FK-target resolution unlocks."""
+    rather than a literal ``date_key`` column — exactly the case
+    FK-target resolution covers."""
     cfg = create_from_yaml(ROOT / "tests" / "configs" / "orders_template.yaml")
     return cfg.model_copy(
         update={
@@ -311,8 +307,8 @@ class TestPartitionByFKTargetResolution:
     name match still takes precedence on tables that declare it."""
 
     def test_validator_accepts_fk_target_only_config(self, tmp_path):
-        """Pre-fix this raised: no literal ``date_key`` column exists
-        anywhere in the orders template — only FK targets to it."""
+        """Regression guard: no literal ``date_key`` column exists
+        anywhere in the orders template — only FK targets to it; the config must still load."""
         cfg = _orders_template_parquet_partitioned(tmp_path)
         # Loading + model_copy through the validator did not raise.
         assert cfg.output.partition_by == "date_key"
@@ -365,8 +361,8 @@ class TestPartitionByFKTargetResolution:
         assert not dir_form.exists()
 
     def test_validator_rejects_unmatched_partition_key(self):
-        """Pre- and post-fix: a partition_by with no literal match AND
-        no FK target match still raises at load."""
+        """A partition_by with no literal match AND
+        no FK target match raises at load."""
         cfg = create_from_yaml(ROOT / "tests" / "configs" / "orders_template.yaml")
         payload = cfg.model_dump()
         payload["output"]["format"] = "parquet"

@@ -1,16 +1,16 @@
-"""F9 regression — Entity.overrides typed schema (M102).
+"""Verify the typed Entity.overrides schema.
 
-Pre-fix: ``Entity.overrides`` was typed as ``dict[str, Any]`` with
+Regression guard: ``Entity.overrides`` was historically typed as ``dict[str, Any]`` with
 ``Field(default_factory=dict)``. Pydantic accepted any keys at load;
 only ``inflection_month`` was actually consumed downstream by
 ``_resolve_shift`` in ``trajectory.py``. A user who typo'd
 ``inflection_period`` (or any other key) silently got the default
 trajectory with no warning.
 
-Post-fix: ``Entity.overrides`` is now
-``Optional[EntityOverrides]`` where ``EntityOverrides`` is a frozen
+Current behavior: ``Entity.overrides`` is typed as
+`Optional[EntityOverrides]`  where ``EntityOverrides`` is a frozen
 Pydantic model with ``extra="forbid"`` and a single field
-``inflection_month: int | None = None``. Unknown keys now raise
+`inflection_month: int \| None = None` . Unknown keys raise
 ``ValidationError`` at load.
 
 Tests:
@@ -28,8 +28,8 @@ Tests:
 * ``test_empty_overrides_loads`` — entity declared with
   ``overrides: {}`` loads as ``EntityOverrides(inflection_month=None)``.
 * ``test_inflection_override_still_shifts_trajectory`` — end-to-end
-  via ``compute_all_trajectories``: the override still shifts the
-  segment boundary the way it did pre-F9.
+  via ``compute_all_trajectories``: the override shifts the
+  segment boundary as expected.
 * ``test_bundled_templates_load_under_new_schema`` — every bundled
   template still loads (none of them use ``Entity.overrides``).
 """
@@ -229,8 +229,8 @@ def test_entity_with_garbage_override_rejected():
 
 
 def test_inflection_override_still_shifts_trajectory():
-    """The pre-F9 behavior — inflection_month shifting the trajectory
-    segment boundary — is preserved end-to-end."""
+    """The expected behavior — inflection_month shifting the trajectory
+    segment boundary — holds end-to-end."""
     plain = _entity(None)
     cfg_plain = _minimal_config(plain)
     n_periods = cfg_plain.time_window.period_count()
@@ -257,9 +257,9 @@ def test_inflection_override_still_shifts_trajectory():
     ["saas", "hr", "education", "retail", "marketing"],
 )
 def test_bundled_templates_load_under_new_schema(stem):
-    """Every bundled template loads cleanly under the new
+    """Every bundled template loads cleanly under the typed
     Entity.overrides typing. None of them use the field; this guards
-    the migration path against a hidden YAML reference to overrides
+    against a hidden YAML reference to overrides
     that would have surfaced as an unknown-key rejection."""
     cfg = load_config(CONFIGS / f"sample_{stem}.yaml")
     for entity in cfg.entities:

@@ -1,16 +1,16 @@
-"""M103 fidelity smoke test — regression insurance against the report drifting.
+"""Fidelity smoke test — regression insurance against the report drifting.
 
 Two roles:
-1. Phase 1 (this initial commit): infrastructure tests that pin sweep_runner and
-   sweep_analyzer's contract. F1 and F2 of the mission spec — the trivial-sweep
+1. Infrastructure tests that pin sweep_runner and
+   sweep_analyzer's contract — the trivial-sweep
    schema check and the markdown-rendering check.
-2. Phase 3 (added after Phase 2 sweeps complete): subset checks that re-run a
+2. Subset checks that re-run a
    small slice of each claim's sweep and assert the report's headline finding
    reproduces. Without these, the report drifts silently the next time the
    engine changes.
 
-Total runtime budget: <60 seconds. Phase 1 alone clocks in a few seconds; Phase
-3 absorbs the rest with carefully-sized subset cells.
+Total runtime budget: <60 seconds. The infrastructure tests clock in a few seconds; the
+subset checks absorb the rest with carefully-sized subset cells.
 """
 
 from __future__ import annotations
@@ -40,16 +40,17 @@ from plotsim.config import (
     SurrogateKeyWarning,
     Table,
     TimeWindow,
+    ValueRange,
 )
 
 
-# --- Phase 1 fixtures: minimal config builder for a trivial sweep -----------
+# --- Trivial-sweep fixtures: minimal config builder ------------------------
 
 
 def _trivial_config(seed: int, *, configured_corr: float) -> PlotsimConfig:
     """Build a 2-metric flat-plateau config the trivial sweep can target.
 
-    Plateau matches the F6 pattern in test_metrics.py — trajectory is constant
+    The plateau pattern keeps trajectory constant
     so the configured correlation is the only signal. Two beta metrics keep the
     setup symmetric and avoid the poisson-attenuation channel.
     """
@@ -68,7 +69,7 @@ def _trivial_config(seed: int, *, configured_corr: float) -> PlotsimConfig:
             distribution="beta",
             params={"alpha": 2.0, "beta": 5.0},
             polarity="positive",
-            value_range={"min": 0.0, "max": 1.0},
+            value_range=ValueRange(min=0.0, max=1.0),
         ),
         Metric(
             name="m_b",
@@ -76,7 +77,7 @@ def _trivial_config(seed: int, *, configured_corr: float) -> PlotsimConfig:
             distribution="beta",
             params={"alpha": 2.0, "beta": 5.0},
             polarity="positive",
-            value_range={"min": 0.0, "max": 1.0},
+            value_range=ValueRange(min=0.0, max=1.0),
         ),
     ]
     entities = [Entity(name="e0", archetype="trivial_arch", size=1)]
@@ -151,11 +152,11 @@ def _measure_trivial(cell: dict, tables: dict) -> dict:
     return {"observed": float(np.corrcoef(a, b)[0, 1]), "n_samples": int(len(a))}
 
 
-# --- F1: sweep_runner trivial-sweep schema check ----------------------------
+# --- sweep_runner trivial-sweep schema check --------------------------------
 
 
 def test_sweep_runner_writes_expected_csv_schema(tmp_path: Path) -> None:
-    """F1 mission spec: run on a 10-row trivial sweep and verify the CSV has
+    """Run on a 10-row trivial sweep and verify the CSV has
     the expected schema. Runner contract: each row carries every cell input
     column plus every measurement column, ordered alphabetically within each
     group, with header on the first line.
@@ -191,7 +192,7 @@ def test_sweep_runner_writes_expected_csv_schema(tmp_path: Path) -> None:
     # within tolerance even at this small per-cell sample count (12 periods ×
     # 1 entity = 12 samples). Looser than the headline tolerance because the
     # trivial sweep deliberately uses minimal samples to stay sub-second.
-    # M127b: bumped from 0.30 → 0.40 to absorb the new copula's slight
+    # The tolerance is 0.40 to absorb the copula path's slight
     # tail attenuation on tiny samples; the headline correlation tests
     # carry the tighter regression guard.
     df["error"] = (df["observed"] - df["configured"]).abs()
@@ -200,13 +201,13 @@ def test_sweep_runner_writes_expected_csv_schema(tmp_path: Path) -> None:
     ), f"trivial sweep medians wandered too far: {df['error'].median():.3f}"
 
 
-# --- F2: sweep_analyzer renders sensible markdown ---------------------------
+# --- sweep_analyzer renders sensible markdown -------------------------------
 
 
 def test_sweep_analyzer_produces_markdown_table_on_trivial_sweep(
     tmp_path: Path,
 ) -> None:
-    """F2 mission spec: runs on the trivial sweep from F1 and produces a
+    """Run on the trivial sweep fixture and produce a
     sensible markdown table. The renderer's contract is column ordering, NaN
     handling, and a header row.
     """
@@ -245,7 +246,7 @@ def test_sweep_analyzer_produces_markdown_table_on_trivial_sweep(
         assert col in summary.columns, f"summarize_grouped missing {col}"
 
 
-# --- F2 supplemental: render_markdown_table handles empty + NaN -------------
+# --- render_markdown_table handles empty + NaN ------------------------------
 
 
 def test_render_markdown_table_handles_empty_and_nan() -> None:
@@ -263,10 +264,10 @@ def test_render_markdown_table_handles_empty_and_nan() -> None:
     assert "| x | — | 0 |" in rendered
 
 
-# --- Phase 3 smoke subsets ---------------------------------------------------
+# --- Smoke subsets -----------------------------------------------------------
 # Each subset re-runs a tiny slice of one claim's sweep and asserts the
 # documented headline tolerance reproduces. Together they fit under the
-# 60-second mission budget. If any fails, the documented tolerances in
+# 60-second total budget. If any fails, the documented tolerances in
 # docs/statistical-fidelity.md have drifted from reality and the addendum
 # needs re-running before the next release.
 
@@ -278,14 +279,14 @@ def test_render_markdown_table_handles_empty_and_nan() -> None:
     "dist_a,dist_b,documented_tol",
     [
         # Tight pair (documented 95th-pct |err| = 0.021 at full sweep;
-        # M128 re-measure 2026-05-02 seed=7000–7004 max|err|=0.018 at
+        # A re-measure on 2026-05-02 across seed=7000–7004 saw max|err|=0.018 at
         # +0.7 — tolerance held).
         ("beta", "normal", 0.20),
-        # Edge of headline ±0.12 post-M128 (documented 95th-pct |err|=0.113
-        # at -0.7; M128 re-measure max|err|=0.043 at +0.7 — tolerance held).
+        # Edge of headline +/-0.12 (documented 95th-pct |err|=0.113
+        # at -0.7; the 2026-05-02 re-measure saw max|err|=0.043 at +0.7 — tolerance held).
         ("beta", "lognorm", 0.25),
         # Poisson-involving (documented 95th-pct |err| = 0.069;
-        # M128 re-measure max|err|=0.027 at +0.7 — tolerance held).
+        # the 2026-05-02 re-measure saw max|err|=0.027 at +0.7 — tolerance held).
         ("beta", "poisson", 0.25),
     ],
 )
@@ -301,9 +302,9 @@ def test_claim1_correlation_subset_within_documented_tolerance(
     safety. A regression that shifts the engine's correlation envelope by
     more than ~0.10 still trips this — which is what we want.
 
-    M128 (2026-05-02): re-measured against post-M127b engine commit `b1df0c6`
-    (copula flip + distribution registry). beta×normal/poisson tightened;
-    beta×lognorm widened at high negative magnitude (max|err| 0.091 → 0.118
+    A 2026-05-02 re-measure against an engine commit carrying the copula flip
+    plus the distribution registry showed beta x normal/poisson tightened;
+    beta x lognorm widened at high negative magnitude (max|err| 0.091 to 0.118
     at -0.7) — documented in `docs/internal/statistical-fidelity.md`. The
     smoke tolerances above already absorb this drift; no smoke value needed
     to change.

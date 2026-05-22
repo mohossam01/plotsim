@@ -38,7 +38,7 @@ import warnings
 
 import numpy as np
 
-from plotsim import generate_tables_with_state
+from plotsim.tables import generate_tables_with_state
 from plotsim.config import (
     Archetype,
     Column,

@@ -1,4 +1,4 @@
-"""Tests for plotsim.tables — Mission 006 acceptance criteria.
+"""Tests for plotsim.tables — fact, event, and stage assembly.
 
 Covers:
   - build_fact_tables: per-entity-per-period grain, FK integrity, PK uniqueness,
@@ -19,8 +19,8 @@ Covers:
     declares, deterministic on (config, seed).
   - Both sample domains build end-to-end without error.
 
-Acceptance-criteria deviation from the M006 spec is documented in the
-completion report:
+One acceptance-criteria deviation is documented in the
+note below:
   - "No churn event exists for entity Y (steady_grower)" — sample SaaS config
     starts at low trajectory position which, after negative-polarity flip,
     yields high churn_risk in the first few months. The test asserts the
@@ -33,12 +33,13 @@ from __future__ import annotations
 
 import warnings
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from plotsim import load_config
+from plotsim.config import load_config
 from plotsim.config import (
     Archetype,
     Column,
@@ -162,7 +163,7 @@ def test_saas_facts_cover_full_time_window(saas_tables):
 def test_high_trajectory_entity_has_higher_mean_engagement(saas_tables):
     """rocket_then_cliff peaks high; zombie stays low. Means must reflect that.
 
-    M106: ``dim_company`` is now SCD-versioned, so deduplicate by
+    SCD Type 2: ``dim_company`` is SCD-versioned, so deduplicate by
     ``company_id`` before positional cohort lookup — entity order
     matches ``config.entities`` first-version-wins.
     """
@@ -186,7 +187,7 @@ def test_high_trajectory_entity_has_higher_mean_engagement(saas_tables):
 def test_steady_grower_engagement_trends_upward(saas_tables):
     """sigmoid up across the window → second-half mean > first-half mean.
 
-    M106: dedupe SCD-versioned dim_company before positional lookup.
+    SCD Type 2: dedupe SCD-versioned dim_company before positional lookup.
     """
     facts = saas_tables["fct_engagement"]
     entity_rows = (
@@ -649,9 +650,9 @@ def test_steady_grower_churn_event_no_later_than_rocket_cliff(saas_tables):
     climbs; its event fires around the cliff (second half).
 
     Invariant: grower (prolonged first-half low) fires no later than rocket
-    (cliff in second half). Pre-007a this test asserted the opposite —
-    valid only because the non-PD correlation matrix caused M004's Cholesky
-    to silently fall back to independent samples, which let rocket's early-
+    (cliff in second half). An earlier non-PD correlation matrix made the opposite ordering hold —
+    the Cholesky path
+    fell back to independent samples, which let rocket's early-
     period streak hold together. With a PD matrix the correlation actively
     pulls churn_risk values around, and the archetype-intrinsic ordering
     becomes visible.
@@ -671,7 +672,7 @@ def test_steady_grower_churn_event_no_later_than_rocket_cliff(saas_tables):
 def test_per_entity_dim_one_to_one_with_entities(saas_tables, saas_cfg):
     """per_entity dim has exactly len(config.entities) unique entity PKs.
 
-    M106: SCD Type 2 expansion produces one row per (entity, version), so
+    SCD Type 2 expansion produces one row per (entity, version), so
     the per-entity invariant holds on the *unique* PK count rather than
     the raw row count.
     """
@@ -691,7 +692,7 @@ def test_orchestrator_returns_every_configured_table_hr(hr_tables, hr_cfg):
     assert set(hr_tables) == expected
 
 
-# --- FIX-04 acceptance: cross-dim FK distribution ----------------------------
+# --- Cross-dim FK distribution -----------------------------------------------
 
 
 def _multiplan_config(
@@ -701,7 +702,7 @@ def _multiplan_config(
 ):
     """Build a SaaS-shaped config with a 3-row dim_plan and many entities.
 
-    Used by the FIX-04 acceptance tests so the shipped sample_saas template
+    Used by the cross-dim-FK acceptance tests so the shipped sample_saas template
     isn't mutated. ``n_entities`` becomes the number of size-1 cohorts.
     """
     plan_id_col = {
@@ -740,10 +741,10 @@ def _multiplan_config(
                 }
             )
 
-    data = {
+    data: dict[str, Any] = {
         "domain": {
             "name": "test",
-            "description": "FIX-04 fixture",
+            "description": "cross-dim FK fixture",
             "entity_type": "account",
             "entity_label": "Accounts",
         },
@@ -838,7 +839,7 @@ def _multiplan_config(
 
 
 def test_multi_row_dim_plan_distributes_fks_uniformly():
-    """FIX-04 / MF-1: with 3 plans + ~100 entities + uniform distribution,
+    """Cross-dim FK distribution: with 3 plans + ~100 entities + uniform distribution,
     fct_revenue.plan_id covers all 3 plan IDs and is approximately uniform."""
     from scipy.stats import chisquare
 
@@ -858,8 +859,8 @@ def test_multi_row_dim_plan_distributes_fks_uniformly():
 
 
 def test_single_row_dim_preserves_current_behavior(saas_tables, saas_cfg):
-    """FIX-04: shipped SaaS has dim_plan with 1 row; every fct_revenue row
-    carries that single plan_id (pre-FIX-04 behavior preserved)."""
+    """Cross-dim FK distribution: shipped SaaS has dim_plan with 1 row; every fct_revenue row
+    carries that single plan_id (single-row dim behavior preserved)."""
     plan_pks = saas_tables["dim_plan"]["plan_id"].tolist()
     assert len(plan_pks) == 1
     fct_plans = set(saas_tables["fct_revenue"]["plan_id"].dropna().tolist())
@@ -867,7 +868,7 @@ def test_single_row_dim_preserves_current_behavior(saas_tables, saas_cfg):
 
 
 def test_weighted_distribution_honors_config():
-    """FIX-04: weighted plan distribution {0.7, 0.2, 0.1} reproduced within
+    """Cross-dim FK distribution: weighted plan distribution {0.7, 0.2, 0.1} reproduced within
     an 8pp band across 100 cohorts.
 
     FK sampling draws one plan_id per Entity cohort and broadcasts across its
@@ -892,7 +893,7 @@ def test_weighted_distribution_honors_config():
 
 
 def test_entity_level_fk_anchoring():
-    """FIX-04: cross_dim_fks={plan_id: p-001} on the first cohort pins it
+    """Cross-dim FK distribution: cross_dim_fks={plan_id: p-001} on the first cohort pins it
     while the rest still see varied distribution-driven assignments."""
     cfg = _multiplan_config(
         n_entities=50,
@@ -917,7 +918,7 @@ def test_entity_level_fk_anchoring():
 
 
 def test_determinism_preserved_with_fk_distribution():
-    """FIX-04: same seed twice yields identical plan_id assignments."""
+    """Cross-dim FK distribution: same seed twice yields identical plan_id assignments."""
     cfg = _multiplan_config(n_entities=20, plan_distribution="uniform")
     t1 = generate_tables(cfg, _rng(99))
     t2 = generate_tables(cfg, _rng(99))
@@ -925,7 +926,7 @@ def test_determinism_preserved_with_fk_distribution():
     pd.testing.assert_frame_equal(t1["dim_account"], t2["dim_account"])
 
 
-# --- FIX-06: StageSequence.downgrade_delay -----------------------------------
+# --- StageSequence.downgrade_delay -------------------------------------------
 
 
 def _three_stage_cfg(downgrade_delay=None, enforce_order=True):
@@ -1006,18 +1007,18 @@ def _stages_for_values(cfg: PlotsimConfig, values: list[float]) -> list[str]:
     facts = build_fact_tables(cfg, trajs, dims, rng)
     facts["fct_m"]["m"] = values
     out = assign_stages(cfg, facts)
-    return out["fct_m"]["stage"].tolist()
+    return cast(list[str], out["fct_m"]["stage"].tolist())
 
 
 def test_strict_monotonicity_unchanged_when_downgrade_delay_is_none():
-    """FIX-06: no downgrade_delay → the pre-FIX-06 strict-monotonic path."""
+    """StageSequence.downgrade_delay: no downgrade_delay → the strict-monotonic path."""
     cfg = _three_stage_cfg(downgrade_delay=None)
     stages = _stages_for_values(cfg, [0.85, 0.85, 0.1, 0.1, 0.1, 0.1])
     assert stages == ["high", "high", "high", "high", "high", "high"]
 
 
 def test_downgrade_after_delay_periods():
-    """FIX-06: after ``downgrade_delay`` consecutive lower periods, cursor drops."""
+    """StageSequence.downgrade_delay: after ``downgrade_delay`` consecutive lower periods, cursor drops."""
     cfg = _three_stage_cfg(downgrade_delay=2)
     stages = _stages_for_values(cfg, [0.85, 0.85, 0.1, 0.1, 0.1, 0.1])
     # Periods 3 and 4 are the first two consecutive-low; downgrade fires at
@@ -1031,7 +1032,7 @@ def test_downgrade_after_delay_periods():
 
 
 def test_brief_dip_does_not_trigger_downgrade():
-    """FIX-06: a single low period followed by recovery stays at the high cursor."""
+    """StageSequence.downgrade_delay: a single low period followed by recovery stays at the high cursor."""
     cfg = _three_stage_cfg(downgrade_delay=3)
     stages = _stages_for_values(cfg, [0.85, 0.85, 0.1, 0.85, 0.85, 0.85])
     # 1-period dip, delay=3 → never downgrades.
@@ -1039,7 +1040,7 @@ def test_brief_dip_does_not_trigger_downgrade():
 
 
 def test_downgrade_delay_ignored_when_enforce_order_false():
-    """FIX-06: under enforce_order=False, downgrade_delay is a no-op — each
+    """StageSequence.downgrade_delay: under enforce_order=False, downgrade_delay is a no-op — each
     period picks the highest stage its value satisfies."""
     cfg = _three_stage_cfg(downgrade_delay=2, enforce_order=False)
     stages = _stages_for_values(cfg, [0.85, 0.85, 0.1, 0.1, 0.1, 0.1])
@@ -1048,7 +1049,7 @@ def test_downgrade_delay_ignored_when_enforce_order_false():
 
 
 def test_downgrade_delay_resets_counter_on_recovery():
-    """FIX-06: a recovery period resets the consecutive-low counter."""
+    """StageSequence.downgrade_delay: a recovery period resets the consecutive-low counter."""
     cfg = _three_stage_cfg(downgrade_delay=3)
     # Two lows, one high, two more lows — streak resets at period 5 and
     # only reaches 2 by the end, below the delay of 3.
@@ -1056,11 +1057,11 @@ def test_downgrade_delay_resets_counter_on_recovery():
     assert stages == ["high", "high", "high", "high", "high", "high"], stages
 
 
-# --- FIX-07 / SF-5: vectorized assign_stages + _entity_groups ----------------
+# --- Vectorized assign_stages + _entity_groups -------------------------------
 
 
 def _assign_stages_scalar(cfg: PlotsimConfig, fact_tables):
-    """Scalar (pre-FIX-07) ``assign_stages`` reference. Lives here so the
+    """Scalar (iterrows) ``assign_stages`` reference. Lives here so the
     vectorized library path can be verified against the iterrows behavior
     byte-for-byte in :func:`test_vectorized_assign_stages_matches_iterrows_output`.
     Kept in the test file rather than the library so it can't accidentally
@@ -1086,6 +1087,7 @@ def _assign_stages_scalar(cfg: PlotsimConfig, fact_tables):
             break
     if target_name is None:
         return fact_tables
+    assert target_tbl is not None
     per_entity_dims = _per_entity_dim_names(cfg)
     fk = _find_entity_fk_column(target_tbl, per_entity_dims)
     if fk is None:
@@ -1093,7 +1095,7 @@ def _assign_stages_scalar(cfg: PlotsimConfig, fact_tables):
     entity_col = fk[0]
 
     df = fact_tables[target_name].copy()
-    stages_for_row = [None] * len(df)
+    stages_for_row: list[str | None] = [None] * len(df)
     seen_entities: set = set()
     cursor: dict = {}
     lower_streak: dict = {}
@@ -1138,7 +1140,7 @@ def _assign_stages_scalar(cfg: PlotsimConfig, fact_tables):
 
 
 def _entity_groups_scalar(fact_df, fact_table, per_entity_dims):
-    """Pre-FIX-07 iterrows reference for ``_entity_groups`` parity checks."""
+    """Iterrows reference for ``_entity_groups`` parity checks."""
     from plotsim.tables import _find_entity_fk_column
 
     fk = _find_entity_fk_column(fact_table, per_entity_dims)
@@ -1156,8 +1158,8 @@ def _entity_groups_scalar(fact_df, fact_table, per_entity_dims):
 
 
 def test_vectorized_assign_stages_matches_iterrows_output(saas_cfg, saas_tables):
-    """FIX-07: the vectorized library path produces byte-identical stages
-    to the pre-FIX-07 iterrows reference on the shipped SaaS sample —
+    """Vectorized assign_stages parity: the vectorized library path produces byte-identical stages
+    to the iterrows reference on the shipped SaaS sample —
     covering the strict-monotonic path (no downgrade_delay) end-to-end."""
     reference = _assign_stages_scalar(saas_cfg, saas_tables)
     vectorized = assign_stages(saas_cfg, saas_tables)
@@ -1173,7 +1175,7 @@ def test_vectorized_assign_stages_matches_iterrows_output(saas_cfg, saas_tables)
 
 
 def test_vectorized_assign_stages_matches_iterrows_with_downgrade_delay():
-    """FIX-07: parity also holds for the FIX-06 downgrade_delay path."""
+    """Vectorized parity: also holds for the downgrade_delay path."""
     cfg = _three_stage_cfg(downgrade_delay=2)
     rng = _rng(0)
     dims = build_all_dimensions(cfg, rng)
@@ -1188,7 +1190,7 @@ def test_vectorized_assign_stages_matches_iterrows_with_downgrade_delay():
 
 
 def test_vectorized_assign_stages_matches_iterrows_enforce_false():
-    """FIX-07: parity holds for the enforce_order=False free-mode path."""
+    """Vectorized parity: holds for the enforce_order=False free-mode path."""
     cfg = _three_stage_cfg(enforce_order=False)
     rng = _rng(0)
     dims = build_all_dimensions(cfg, rng)
@@ -1201,7 +1203,7 @@ def test_vectorized_assign_stages_matches_iterrows_enforce_false():
 
 
 def test_vectorized_assign_stages_handles_nan_values():
-    """FIX-07: NaN values hold the current cursor (monotonic) or stage 0
+    """Vectorized parity: NaN values hold the current cursor (monotonic) or stage 0
     (free mode) — same semantics as the scalar iterrows path."""
     cfg = _three_stage_cfg(downgrade_delay=None)
     rng = _rng(0)
@@ -1217,7 +1219,7 @@ def test_vectorized_assign_stages_handles_nan_values():
 
 
 def test_vectorized_entity_groups_matches_iterrows_output(saas_cfg, saas_tables):
-    """FIX-07: the groupby-based ``_entity_groups`` emits groups in the
+    """Vectorized parity: the groupby-based ``_entity_groups`` emits groups in the
     same first-appearance order as the prior iterrows implementation,
     and each group DataFrame has the same rows in the same order."""
     from plotsim.tables import _entity_groups, _per_entity_dim_names
@@ -1233,7 +1235,7 @@ def test_vectorized_entity_groups_matches_iterrows_output(saas_cfg, saas_tables)
     assert col_a == col_b
     assert [eid for eid, _ in ref] == [eid for eid, _ in vec]
 
-    # F3 (M102): the iterrows reference helper builds groups via
+    # The iterrows reference helper builds groups via
     # `pd.DataFrame(list_of_Series)`, which row-stacks and demotes Int64 →
     # object — and (varies by pandas version) materializes nullable cells as
     # np.nan instead of pd.NA. The production `groupby` path preserves the
@@ -1255,7 +1257,7 @@ def test_vectorized_entity_groups_matches_iterrows_output(saas_cfg, saas_tables)
 
 
 def test_determinism_preserved_after_vectorization(saas_cfg):
-    """FIX-07: same (config, seed) twice yields identical ``stage`` output."""
+    """Vectorized parity: same (config, seed) twice yields identical ``stage`` output."""
     a = generate_tables(saas_cfg, _rng(saas_cfg.seed))
     b = generate_tables(saas_cfg, _rng(saas_cfg.seed))
     # The stage-carrying fact is the one with the ``stage`` column.
@@ -1264,7 +1266,7 @@ def test_determinism_preserved_after_vectorization(saas_cfg):
 
 
 def test_performance_improvement_on_large_config():
-    """FIX-07: the vectorized path stays under a generous wall-clock bound
+    """Vectorized assign_stages performance: the vectorized path stays under a generous wall-clock bound
     at ~183k fact rows. The prior iterrows implementation took multiple
     seconds on the same hardware; we only assert it now finishes under 3s so
     CI variance doesn't make the test flaky.
@@ -1358,7 +1360,7 @@ def test_performance_improvement_on_large_config():
     )
 
 
-# --- Category B Layer 4 / Layer 5: byte-identical fixture regression ---------
+# --- Byte-identical fixture regression ---------------------------------------
 
 
 LAYER4_FIXTURES = ROOT / "tests" / "fixtures" / "layer4_reference"
@@ -1381,7 +1383,7 @@ def test_layer4_reference_fixtures_match(stem, tmp_path):
     exactly equal to the pre-vectorization fixtures in
     ``tests/fixtures/layer4_reference/<stem>/``.
 
-    If this test fails after Layer 4 / Layer 5, the vectorization has
+    If this test fails, the vectorization has
     altered either row ordering, RNG consumption order, or number formatting.
     Do not regenerate the fixtures to paper over a failure — a delta here
     is the canary that byte-identical output has regressed.
@@ -1413,11 +1415,11 @@ def test_layer4_reference_fixtures_match(stem, tmp_path):
         out_bytes = (tmp_path / name).read_bytes()
         assert (
             ref_bytes == out_bytes
-        ), f"{stem}/{name}: byte-level diff against Layer 4 reference fixture"
+        ), f"{stem}/{name}: byte-level diff against the reference fixture"
 
 
 def test_metrics_3d_shape_and_values():
-    """Layer 4: the 3D ndarray materializer produces a (E, P, M) float64
+    """3D ndarray materializer: produces a (E, P, M) float64
     array where element (i, p, m) equals the per-entity generated series at
     (config.entities[i], config.metrics[m], period p)."""
     from plotsim.metrics import generate_entity_metrics
@@ -1460,7 +1462,7 @@ def test_metrics_3d_shape_and_values():
 
 
 def test_lag_column_vectorized_matches_scalar_formula():
-    """Layer 4: lag-N column at period p reads metric at max(p-N, current_p).
+    """Vectorized lag column: lag-N at period p reads metric at max(p-N, current_p).
     Build a synthetic config with a lag column, generate, and compare every
     fact-row value against the direct metric-at-lag-index calculation.
     """
@@ -1547,7 +1549,7 @@ def test_lag_column_vectorized_matches_scalar_formula():
 
 
 def test_stage_column_still_assigned_after_vectorization():
-    """Layer 4 didn't touch assign_stages — the ``stage`` column must still
+    """Vectorization didn't touch assign_stages — the ``stage`` column must still
     land on the fact table that owns the stages.field metric.
     """
     cfg = load_config(ROOT / "plotsim" / "configs" / "sample_saas.yaml")
@@ -1558,11 +1560,11 @@ def test_stage_column_still_assigned_after_vectorization():
     assert set(stage_values).issubset({s.name for s in cfg.stages.sequence})
 
 
-# --- Category B Layer 5: proportional event hybrid vectorization -------------
+# --- Proportional event hybrid vectorization ---------------------------------
 
 
 def test_proportional_event_counts_match_round_value_scale():
-    """Layer 5: the per-cell row count equals ``round(metric_value * scale)``
+    """Proportional event row counts: the per-cell row count equals ``round(metric_value * scale)``
     summed across all cells. Compare the emitted row count against the hand-
     computed count from the shipped SaaS template.
     """
@@ -1582,7 +1584,7 @@ def test_proportional_event_counts_match_round_value_scale():
 def test_proportional_event_fk_integrity_post_vectorization():
     """Every event row's entity_id / date_key must resolve into the parent
     dim. Plotsim's own validator asserts this, but verify here directly so
-    Layer 5 has a narrow invariant to trip on.
+    the proportional-event vectorization has a narrow invariant to trip on.
     """
     cfg = load_config(ROOT / "plotsim" / "configs" / "sample_saas.yaml")
     tables = generate_tables(cfg, _rng(cfg.seed))
@@ -1621,7 +1623,7 @@ def test_proportional_event_timestamp_matches_date_key_row():
 
 
 def test_proportional_event_empty_when_counts_zero():
-    """Layer 5: a proportional event that rounds to zero rows everywhere
+    """Proportional event row counts: a proportional event that rounds to zero rows everywhere
     returns an empty DataFrame with the configured schema.
     """
     # Use a scale so small that round(value * scale) is zero for all rows.

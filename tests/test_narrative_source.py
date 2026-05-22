@@ -1,4 +1,4 @@
-"""0.6-M10 / NarrativeSource tests.
+"""NarrativeSource tests.
 
 Covers:
 
@@ -9,7 +9,7 @@ Covers:
 * Column-level pairing — narrative source ↔ Column.narrative both-or-neither
 * Cross-config gates — unknown archetypes rejected, missing archetype lexicons
   rejected, dim/per_period placement rejected
-* dtype: boolean rejected on NarrativeSource (M102 discipline mirrors
+* dtype: boolean rejected on NarrativeSource (identifier-validator discipline mirrors
   TextBucketSource)
 * Generation determinism — same seed → byte-identical text column
 * Trajectory direction — per-entity mean band index ranks with engagement
@@ -32,14 +32,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from plotsim import (
+from plotsim import create, create_from_yaml, generate_tables
+from plotsim.config import (
     NarrativeConfig,
     NarrativeSource,
     PlotsimConfig,
     SurrogateKeyWarning,
-    create,
-    create_from_yaml,
-    generate_tables,
     load_config,
 )
 from plotsim.config import parse_source
@@ -400,7 +398,7 @@ def test_cross_config_narrative_on_dim_rejected_at_load(tmp_path):
     """
     import yaml
 
-    from plotsim import dump_config
+    from plotsim.config import dump_config
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SurrogateKeyWarning)
@@ -435,7 +433,7 @@ def test_cross_config_narrative_on_dim_rejected_at_load(tmp_path):
 
 
 def test_narrative_dtype_boolean_rejected_at_load(tmp_path):
-    """M102 discipline: dtype: boolean on a NarrativeSource raises at load.
+    """Identifier-validator discipline: dtype: boolean on a NarrativeSource raises at load.
 
     ``bool("any text")`` is always True — the column would carry no
     discriminative information once cast. The builder forces ``dtype:
@@ -444,7 +442,7 @@ def test_narrative_dtype_boolean_rejected_at_load(tmp_path):
     """
     import yaml
 
-    from plotsim import dump_config
+    from plotsim.config import dump_config
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SurrogateKeyWarning)

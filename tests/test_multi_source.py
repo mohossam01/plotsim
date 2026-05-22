@@ -1,6 +1,6 @@
-"""Tests for the multi-source / overlap mode (0.6-M13).
+"""Tests for the multi-source overlap layout.
 
-Covers the 8 mission acceptance criteria:
+Covers the eight regression guards for this layout:
 
   1. 2-source config produces 2 per-source dim tables plus the canonical.
   2. Name drift visible in source dims at the configured rate.
@@ -10,11 +10,11 @@ Covers the 8 mission acceptance criteria:
      (entity, source) with all drifted fields listed.
   6. Single-source (no multi_source block) configs unchanged.
   7. Deterministic under seed.
-  8. The vehicle config passes ``plotsim run`` / ``plotsim validate``.
+  8. The bundled overlap config passes ``plotsim run`` / ``plotsim validate``.
 
-The 8th criterion is exercised against the
+The eighth guard is exercised against the
 ``tests/configs/crm_billing_overlap.yaml`` vehicle; the rest run
-against minimal hand-rolled configs so each AC has a dedicated,
+against minimal hand-rolled configs so each guard has a dedicated,
 narrow assertion.
 """
 
@@ -142,7 +142,7 @@ def _make_config(
     )
 
 
-# ── AC1: 2 per-source dims + 1 canonical ───────────────────────────────────
+# ── Guard 1: 2 per-source dims + 1 canonical ──────────────────────────────
 
 
 def test_two_sources_produce_canonical_plus_two_per_source_dims():
@@ -167,7 +167,7 @@ def test_two_sources_produce_canonical_plus_two_per_source_dims():
         assert len(dims[name]) == n_entities
 
 
-# ── AC2: name drift visible at the configured rate ─────────────────────────
+# ── Guard 2: name drift visible at the configured rate ────────────────────
 
 
 def test_name_drift_visible_at_configured_rate():
@@ -210,7 +210,7 @@ def test_name_drift_zero_rate_leaves_names_intact():
     assert canonical_names == drifted_names
 
 
-# ── AC3: ID schemes differ across sources ──────────────────────────────────
+# ── Guard 3: ID schemes differ across sources ─────────────────────────────
 
 
 def test_id_schemes_differ_across_sources():
@@ -236,7 +236,7 @@ def test_id_schemes_differ_across_sources():
     assert all(len(s) == 5 and all(c in "0123456789abcdef" for c in s) for s in archive_ids)
 
 
-# ── AC4: attribute conflicts present at configured rate ────────────────────
+# ── Guard 4: attribute conflicts present at configured rate ───────────────
 
 
 def test_attribute_conflicts_at_configured_rate():
@@ -264,7 +264,7 @@ def test_attribute_conflicts_at_configured_rate():
     assert n_drifted == len(canonical_industry)
 
 
-# ── AC5: manifest mapping records one per (entity, source) ────────────────
+# ── Guard 5: manifest mapping records one per (entity, source) ────────────
 
 
 def test_manifest_source_entity_mappings_complete():
@@ -308,21 +308,21 @@ def test_manifest_source_entity_mappings_complete():
 
 
 def test_manifest_schema_bumped_to_1_9():
-    # 1.5 introduced the source_entity_mappings list (0.6-M13); 1.6 added
-    # the parent_child_relations list (0.6-M18); 1.7 adds the optional
-    # ``noise_config`` field (0.6-M22); 1.8 extends ``NoiseConfigInfo``
+    # Schema 1.5 introduced the source_entity_mappings list; 1.6 added
+    # the parent_child_relations list; 1.7 adds the optional
+    # ``noise_config`` field; 1.8 extends ``NoiseConfigInfo``
     # with ``noise_family`` / ``degrees_of_freedom`` and broadens its
-    # emission criterion to cover non-gaussian families (0.6-M23); 1.9
+    # emission criterion to cover non-gaussian families; 1.9
     # adds the optional ``target_metric`` field on ``TreatmentAssignment``
-    # / ``TreatmentCohort`` for per-metric treatment effects (0.6-M24);
-    # 1.10 adds the ``seasonal_decomposition`` snapshot plus
+    # / ``TreatmentCohort`` for per-metric treatment effects; 1.10
+    # adds the ``seasonal_decomposition`` snapshot plus
     # ``regression_pairs_global`` / ``regression_pairs_by_archetype``.
     # This module's contract tracks the pin at the schema level, not the
     # field semantics.
     assert MANIFEST_SCHEMA_VERSION >= "1.10"
 
 
-# ── AC6: single-source configs unchanged (no multi_source block) ──────────
+# ── Guard 6: single-source configs unchanged (no multi_source block) ─────
 
 
 def test_no_multi_source_block_leaves_dims_unchanged():
@@ -344,7 +344,7 @@ def test_no_multi_source_block_manifest_has_empty_mapping_list():
     assert manifest.source_entity_mappings == []
 
 
-# ── AC7: deterministic under seed ─────────────────────────────────────────
+# ── Guard 7: deterministic under seed ────────────────────────────────────
 
 
 def test_deterministic_under_seed():
@@ -384,7 +384,7 @@ def test_deterministic_under_seed():
     assert cfg1._source_entity_mappings == cfg2._source_entity_mappings
 
 
-# ── AC8: vehicle config passes plotsim run + validate ────────────────────
+# ── Guard 8: bundled overlap config passes plotsim run + validate ────────
 
 
 def test_bundled_vehicle_loads_and_validates(tmp_path: Path):

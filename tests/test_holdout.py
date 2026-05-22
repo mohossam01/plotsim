@@ -33,13 +33,10 @@ import pandas as pd
 import pytest
 import yaml
 
-from plotsim import (
-    SurrogateKeyWarning,
-    build_manifest,
-    generate_tables_with_state,
-    load_config,
-    write_tables,
-)
+from plotsim import write_tables
+from plotsim.config import SurrogateKeyWarning, load_config
+from plotsim.manifest import build_manifest
+from plotsim.tables import generate_tables_with_state
 from plotsim.config import HoldoutConfig
 from plotsim.entity_features import ENTITY_FEATURES_BASENAME
 from plotsim.holdout import cutoff_period_index, split_fact_tables

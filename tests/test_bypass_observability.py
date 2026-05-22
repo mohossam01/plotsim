@@ -1,12 +1,12 @@
-"""Tests for the (post-M127b) ``bypass_fallback_counts`` manifest field.
+"""Tests for the ``bypass_fallback_counts`` manifest field.
 
-M127b's copula reformulation deleted the bypass machinery — there is no
+The copula reformulation deleted the bypass machinery — there is no
 longer a per-row scalar fallback in ``_apply_correlations_batch`` to
 count. The manifest field is preserved as a stable empty dict so old
 manifest readers don't break, and the field's loading path still
-accepts ``None`` for backward-compat with pre-M127b manifests on disk.
+accepts ``None`` for backward-compat with legacy manifests on disk.
 
-Two states the manifest field encodes after M127b:
+Two states the manifest field encodes:
 
   * ``{}`` — every fresh manifest emitted at generation time. The new
     copula's family-grouped transforms produce a finite value for every
@@ -55,14 +55,14 @@ def _build_manifest_for(cfg) -> object:
 
 class TestManifestFieldShape:
     """``bypass_fallback_counts`` is always an empty dict on freshly
-    emitted manifests after M127b removed the bypass machinery."""
+    emitted manifests now that the bypass machinery is removed."""
 
     def test_serial_run_emits_empty_dict(self):
         cfg = load_config(ROOT / "plotsim" / "configs" / "sample_saas.yaml")
         cfg = cfg.model_copy(update={"generation_mode": "serial"})
         m = _build_manifest_for(cfg)
         assert m.bypass_fallback_counts == {}, (
-            "M127b: bypass machinery removed; the manifest field is now "
+            "Bypass machinery removed; the manifest field is "
             f"always an empty dict on fresh runs (got {m.bypass_fallback_counts})"
         )
 
@@ -71,12 +71,12 @@ class TestManifestFieldShape:
         cfg = cfg.model_copy(update={"generation_mode": "vectorized"})
         m = _build_manifest_for(cfg)
         assert m.bypass_fallback_counts == {}, (
-            "M127b: bypass machinery removed; vectorized runs no longer "
+            "Bypass machinery removed; vectorized runs no longer "
             f"populate the field (got {m.bypass_fallback_counts})"
         )
 
     def test_keys_are_archetype_names(self):
-        # M127b: with bypass machinery deleted the dict is always empty,
+        # With the bypass machinery deleted the dict is always empty,
         # so the keys-are-archetype-names invariant is vacuously true.
         # Kept as a regression guard against the field gaining un-
         # validated keys in a future change.
@@ -87,7 +87,7 @@ class TestManifestFieldShape:
         assert set(m.bypass_fallback_counts.keys()).issubset(archetype_names)
 
     def test_counts_are_nonnegative_ints(self):
-        # M127b: vacuously true on an empty dict; kept as a stable shape
+        # Vacuously true on an empty dict; kept as a stable shape
         # invariant for any future repopulation.
         cfg = create_from_yaml(ROOT / "tests" / "configs" / "saas_template.yaml")
         cfg = cfg.model_copy(update={"generation_mode": "vectorized"})
@@ -106,7 +106,7 @@ class TestCounterIncrement:
     degenerate cells appear."""
 
     def test_zero_in_serial_zero_lognorm_metric_yields_bypass(self):
-        """M127b: bypass machinery is gone, so even a degenerate-center
+        """Bypass machinery is gone, so even a degenerate-center
         config produces an empty ``bypass_fallback_counts`` dict — the
         counter has nothing to land in. Kept as a regression guard
         against a future re-introduction of the bypass plumbing.
@@ -199,12 +199,12 @@ class TestCounterIncrement:
             generation_mode="vectorized",
         )
         m = _build_manifest_for(cfg)
-        # M127b: bypass plumbing is gone, so even an all-degenerate
+        # Bypass plumbing is gone, so even an all-degenerate
         # config produces an empty counter. The cells themselves still
         # produce finite output via the new family-grouped transforms.
         assert (
             m.bypass_fallback_counts == {}
-        ), f"M127b: bypass machinery removed; expected empty dict, got {m.bypass_fallback_counts}"
+        ), f"Bypass machinery removed; expected empty dict, got {m.bypass_fallback_counts}"
 
     def test_counter_zero_for_healthy_centers(self):
         """A config whose trajectory keeps centers comfortably above
@@ -339,7 +339,7 @@ class TestThresholdField:
 class TestManifestRoundTrip:
     """The new fields must serialize through the manifest's JSON
     pathway and reload identically — backward-compatible with the
-    pre-M121b manifest schema (old manifests on disk should load with
+    legacy manifest schema (old manifests on disk should load with
     the new model via the field defaults)."""
 
     def test_round_trip_preserves_bypass_counts(self):
@@ -354,7 +354,7 @@ class TestManifestRoundTrip:
         assert m2.vectorized_threshold_used == m.vectorized_threshold_used
 
     def test_old_manifest_payload_loads(self):
-        """A payload missing the new fields (i.e., a pre-M121b
+        """A payload missing the new fields (i.e., a legacy
         manifest on disk) should load with both fields defaulting
         to ``None``."""
         from plotsim.manifest import ManifestSchema
